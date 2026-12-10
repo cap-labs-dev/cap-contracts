@@ -13,6 +13,9 @@ interface IFixedMarket is IBaseMarket {
     /// @notice The term limits are invalid, the minimum must not exceed a non-zero maximum
     error InvalidTermLimits();
 
+    /// @notice The grace period exceeds {MarketLimits-MAX_GRACE}
+    error InvalidGrace();
+
     /// @notice The loan has not yet passed its expiry plus grace period
     error StillInGracePeriod();
 
@@ -93,8 +96,8 @@ interface IFixedMarket is IBaseMarket {
     /// @param registry The registry providing shared market configuration
     /// @param name The name of the market
     /// @param maximumTermLimit The maximum term of a loan, must be non-zero and at most 730 days
-    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum
-    /// @param grace The grace period after expiry for admin extensions
+    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum or be below grace
+    /// @param grace The grace period after expiry for admin extensions, at most 7 days
     function initialize(
         address authority,
         address registry,
@@ -208,7 +211,7 @@ interface IFixedMarket is IBaseMarket {
     /// @dev Existing loans keep their expiry. A lowered maximum that sits below a live
     /// remaining term leaves that loan with no room to {extend}.
     /// @param maximumTermLimit The maximum term of a loan, must be non-zero
-    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum
+    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum or be below grace
     function setTermLimits(uint256 maximumTermLimit, uint256 minimumTermLimit) external;
 
     /// @notice Get the premium an extension would be charged
