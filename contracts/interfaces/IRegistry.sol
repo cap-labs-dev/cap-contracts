@@ -129,7 +129,8 @@ interface IRegistry {
     function initialize(address authority, InitParams calldata init) external;
 
     /// @notice Create child roles and seed their initial members in one transaction
-    /// @dev Restricted to WHITELISTED so users can create operator groups.
+    /// @dev Restricted to WHITELISTED so users can create operator groups. The parent must already
+    /// exist, so a role cannot be created to administer itself.
     /// @param parentRoleId The role that will administer every new child role
     /// @param members The initial members for each corresponding child role
     /// @return roleIds The created child role ids

@@ -150,6 +150,7 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
         returns (uint64[] memory roleIds)
     {
         if (parentRoleId == type(uint64).max) revert PublicRole();
+        if (parentRoleId >= _nextOperatorRoleId) revert NotOperatorRole();
         IAccessManager manager = IAccessManager(authority());
         roleIds = new uint64[](members.length);
         for (uint256 i; i < members.length; ++i) {
