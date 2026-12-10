@@ -11,6 +11,7 @@ import { Stablecoin } from "../../../contracts/cap/Stablecoin.sol";
 import { Wrapper } from "../../../contracts/cap/Wrapper.sol";
 import { ChainlinkAdapter } from "../../../contracts/cap/oracle/ChainlinkAdapter.sol";
 import { Oracle } from "../../../contracts/cap/oracle/Oracle.sol";
+import { IInterestRateModel } from "../../../contracts/interfaces/IInterestRateModel.sol";
 import { IRegistry } from "../../../contracts/interfaces/IRegistry.sol";
 import { CapRoles } from "../../../contracts/utils/CapRoles.sol";
 import { DeadShares } from "../../../contracts/utils/DeadShares.sol";
@@ -24,6 +25,18 @@ contract DeployInfra is CreateXUtils {
 
     /// @dev One cUSD of unredeemable wrapper shares, plus {DeadShares} on the first deposit
     uint256 private constant WRAPPER_SEED = 1e18;
+
+    /// @dev IRM initializer calldata
+    /// @param authority The access manager address
+    /// @param stablecoin The stablecoin address
+    /// @return data The encoded {InterestRateModel-initialize} call
+    function _irmInitData(address authority, address stablecoin) internal pure returns (bytes memory data) {
+        IInterestRateModel.Slopes memory slopes =
+            IInterestRateModel.Slopes({ base: 0.05e27, slope0: 0.05e27, slope1: 0.1e27, kink: 0.8e27 });
+        data = abi.encodeCall(
+            InterestRateModel.initialize, (authority, stablecoin, 1e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
+        );
+    }
 
     /// @dev Deploy the shared infrastructure through CreateX and initialize it
     /// @param implementations The implementation addresses
@@ -57,10 +70,7 @@ contract DeployInfra is CreateXUtils {
         infra.irm = _create3Proxy(
             _salt(deployer, saltNamespace, "irm"),
             implementations.irm,
-            abi.encodeCall(
-                InterestRateModel.initialize,
-                (infra.accessManager, stablecoinAddr, 1e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27)
-            )
+            _irmInitData(infra.accessManager, stablecoinAddr)
         );
 
         infra.stablecoin = _create3Proxy(
@@ -119,10 +129,7 @@ contract DeployInfra is CreateXUtils {
         infra.irm = _create3Proxy(
             _salt(deployer, saltNamespace, "irm"),
             implementations.irm,
-            abi.encodeCall(
-                InterestRateModel.initialize,
-                (infra.accessManager, existingStablecoin, 1e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27)
-            )
+            _irmInitData(infra.accessManager, existingStablecoin)
         );
         require(infra.irm == irmAddr, "irm addr");
 
