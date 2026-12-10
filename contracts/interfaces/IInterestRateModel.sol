@@ -129,6 +129,7 @@ interface IInterestRateModel {
     /// @param averagingPeriod The averaging period in seconds, inside the bounded window
     /// @param buffer The default liquidation buffer for new markets in ray decimals (at least 0.1e27, below one ray)
     /// @param targetHealth The default target health for new markets in ray decimals (min 1.25e27)
+    /// @param liquiditySlopes The liquidity rate curve in ray decimals. The kink must not exceed one ray.
     function initialize(
         address authority,
         address stablecoin,
@@ -137,7 +138,8 @@ interface IInterestRateModel {
         uint256 maximumUnderwriterRate,
         uint256 averagingPeriod,
         uint256 buffer,
-        uint256 targetHealth
+        uint256 targetHealth,
+        Slopes memory liquiditySlopes
     ) external;
 
     /// @notice Accrue the liquidity rate and fold the elapsed interval into the averages

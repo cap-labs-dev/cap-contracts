@@ -19,6 +19,7 @@ contract InterestRateModelTest is BaseTest {
     address internal stranger = makeAddr("stranger");
 
     function setUp() public {
+        IInterestRateModel.Slopes memory slopes;
         _setUpAccessManager();
         stablecoin = new MockUtilizationSource();
 
@@ -28,7 +29,7 @@ contract InterestRateModelTest is BaseTest {
                 address(impl),
                 abi.encodeCall(
                     InterestRateModel.initialize,
-                    (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27)
+                    (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
                 )
             )
         );
@@ -72,14 +73,39 @@ contract InterestRateModelTest is BaseTest {
     }
 
     function test_initialize_rejectsBufferBelowTenPercent() public {
+        IInterestRateModel.Slopes memory slopes;
         InterestRateModel impl = new InterestRateModel();
         vm.expectRevert(IInterestRateModel.InvalidBuffer.selector);
         _deployProxy(
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27 - 1, 1.25e27)
+                (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27 - 1, 1.25e27, slopes)
             )
+        );
+    }
+
+    function test_initialize_setsLiquiditySlopes() public {
+        IInterestRateModel.Slopes memory slopes =
+            IInterestRateModel.Slopes({ base: 0.05e27, slope0: 0.05e27, slope1: 0.1e27, kink: 0.8e27 });
+        address impl = address(new InterestRateModel());
+        InterestRateModel model = InterestRateModel(_deployProxy(impl, _initWithSlopes(slopes)));
+
+        (uint256 base, uint256 slope0, uint256 slope1, uint256 kink) = model.liquiditySlopes();
+        assertEq(base, 0.05e27);
+        assertEq(slope0, 0.05e27);
+        assertEq(slope1, 0.1e27);
+        assertEq(kink, 0.8e27);
+
+        slopes.kink = 1e27 + 1;
+        vm.expectRevert(IInterestRateModel.InvalidSlopes.selector);
+        _deployProxy(impl, _initWithSlopes(slopes));
+    }
+
+    function _initWithSlopes(IInterestRateModel.Slopes memory slopes) internal view returns (bytes memory data) {
+        data = abi.encodeCall(
+            InterestRateModel.initialize,
+            (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
         );
     }
 
@@ -99,9 +125,10 @@ contract InterestRateModelTest is BaseTest {
     }
 
     function _initWithBand(uint256 minimum, uint256 maximum) internal view returns (bytes memory data) {
+        IInterestRateModel.Slopes memory slopes;
         data = abi.encodeCall(
             InterestRateModel.initialize,
-            (address(accessManager), address(stablecoin), minimum, maximum, 1e27, 1 hours, 0.1e27, 1.25e27)
+            (address(accessManager), address(stablecoin), minimum, maximum, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
         );
     }
 
