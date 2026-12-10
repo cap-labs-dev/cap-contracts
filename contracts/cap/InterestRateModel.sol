@@ -85,7 +85,8 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         uint256 _maximumUnderwriterRate,
         uint256 _averagingPeriod,
         uint256 _buffer,
-        uint256 _targetHealth
+        uint256 _targetHealth,
+        Slopes memory _liquiditySlopes
     ) external initializer {
         __AccessManaged_init(_authority);
         // the multiplier band has no setter, and an unset market reads as one ray, so the band must
@@ -105,6 +106,7 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         _setAveragingPeriod(_averagingPeriod);
         _setBuffer(_buffer);
         _setTargetHealth(_targetHealth);
+        _setLiquiditySlopes(_liquiditySlopes);
     }
 
     /// @inheritdoc IInterestRateModel
@@ -114,15 +116,8 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
 
     /// @inheritdoc IInterestRateModel
     function setLiquiditySlopes(Slopes memory _slopes) external restricted {
-        // Utilization is a ratio of supplies and so never exceeds one ray, which makes a kink above
-        // one ray unreachable: the second slope becomes dead and the curve silently tops out below
-        // `base + slope0` instead of at `base + slope0 + slope1`. A kink entered as 8e27 rather
-        // than 0.8e27 would therefore under-charge every borrower for as long as nobody noticed,
-        // which is the kind of misconfiguration worth failing on rather than absorbing.
-        if (_slopes.kink > 1e27) revert InvalidSlopes();
-        liquiditySlopes = _slopes;
+        _setLiquiditySlopes(_slopes);
         _updateLiquidityRate();
-        emit SetLiquiditySlopes(_slopes);
     }
 
     /// @inheritdoc IInterestRateModel
@@ -237,6 +232,14 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         // per-second retention; residual after one window is ~1/e
         retentionPerSecond = 1e27 - 1e27 / _averagingPeriod;
         emit SetAveragingPeriod(_averagingPeriod);
+    }
+
+    /// @dev Shared with {initialize}. The kink must not exceed one ray.
+    /// @param _slopes The rate curve in ray decimals
+    function _setLiquiditySlopes(Slopes memory _slopes) internal {
+        if (_slopes.kink > 1e27) revert InvalidSlopes();
+        liquiditySlopes = _slopes;
+        emit SetLiquiditySlopes(_slopes);
     }
 
     /// @inheritdoc IInterestRateModel

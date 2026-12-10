@@ -157,6 +157,24 @@ abstract contract CapDeployer is BaseTest {
         _setPrice(address(collateral), capConfig.collateralPrice);
     }
 
+    function _irmInitData(address authority, address stablecoinAddr) internal view returns (bytes memory data) {
+        IInterestRateModel.Slopes memory slopes;
+        data = abi.encodeCall(
+            InterestRateModel.initialize,
+            (
+                authority,
+                stablecoinAddr,
+                capConfig.defaultMinimumMarketMultiplier,
+                capConfig.defaultMaximumMarketMultiplier,
+                capConfig.defaultMaximumUnderwriterRate,
+                capConfig.defaultAveragingPeriod,
+                capConfig.defaultBuffer,
+                capConfig.defaultTargetHealth,
+                slopes
+            )
+        );
+    }
+
     function _deployCoreContracts() internal {
         address authority = address(accessManager);
 
@@ -180,24 +198,7 @@ abstract contract CapDeployer is BaseTest {
         address irmAddr = vm.computeCreateAddress(address(this), n);
         address stablecoinAddr = vm.computeCreateAddress(address(this), n + 1);
 
-        irm = InterestRateModel(
-            _deployProxy(
-                address(irmImpl),
-                abi.encodeCall(
-                    InterestRateModel.initialize,
-                    (
-                        authority,
-                        stablecoinAddr,
-                        capConfig.defaultMinimumMarketMultiplier,
-                        capConfig.defaultMaximumMarketMultiplier,
-                        capConfig.defaultMaximumUnderwriterRate,
-                        capConfig.defaultAveragingPeriod,
-                        capConfig.defaultBuffer,
-                        capConfig.defaultTargetHealth
-                    )
-                )
-            )
-        );
+        irm = InterestRateModel(_deployProxy(address(irmImpl), _irmInitData(authority, stablecoinAddr)));
         stablecoin = Stablecoin(
             _deployProxy(
                 address(stablecoinImpl),
