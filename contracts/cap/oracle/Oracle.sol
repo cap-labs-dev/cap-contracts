@@ -18,6 +18,9 @@ contract Oracle layout at erc7201("cap.storage.Oracle") is IOracle, AccessManage
     /// @dev Identity for composing a chain
     uint256 private constant ONE = 10 ** DECIMALS;
 
+    /// @dev Clock drift allowed on an answer stamped ahead of the block
+    uint256 private constant FUTURE_TOLERANCE = 1 minutes;
+
     /// @dev Source chain. Private so the generated getter cannot return a single index or drop `payload`.
     mapping(address asset => Sources[] sources) private _chain;
 
@@ -91,13 +94,14 @@ contract Oracle layout at erc7201("cap.storage.Oracle") is IOracle, AccessManage
         }
     }
 
-    /// @dev An answer stamped ahead of the block is not old
+    /// @dev Too old, or stamped further ahead of the block than clock drift explains
     function _isStale(uint256 _currentTimestamp, uint256 _lastUpdated, uint256 _staleness)
         internal
         pure
         returns (bool isStale)
     {
         if (_currentTimestamp > _lastUpdated) isStale = _currentTimestamp - _lastUpdated > _staleness;
+        else isStale = _lastUpdated - _currentTimestamp > FUTURE_TOLERANCE;
     }
 
     /// @inheritdoc UUPSUpgradeable
