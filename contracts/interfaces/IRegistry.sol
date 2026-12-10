@@ -109,6 +109,12 @@ interface IRegistry {
     /// @param roleId The new borrower role id
     event SetBorrowerRole(address indexed market, uint64 indexed roleId);
 
+    /// @notice Emitted when a market's ownership is handed to another role
+    /// @param market The market handed over
+    /// @param oldRoleId The previous market owner role id
+    /// @param roleId The new market owner role id
+    event SetMarketOwnerRole(address indexed market, uint64 indexed oldRoleId, uint64 indexed roleId);
+
     /// @notice Emitted when the allocator role is updated
     /// @param underwriter The underwriter whose allocator role changed
     /// @param roleId The new allocator role id
@@ -212,6 +218,17 @@ interface IRegistry {
     /// {NotOperatorRole}).
     /// @param roleId The borrower role id
     function setBorrowerRole(uint64 roleId) external;
+
+    /// @notice Hand the calling market's ownership to another operator role in one step
+    /// @dev The caller must be a market this registry deployed ({UnknownMarket}), so
+    /// {IBaseMarket-setOwnerRole} can forward here. Remaps the market owner selectors and the owner
+    /// selectors of every tranche the market currently lists. Role admins are never moved: the borrower
+    /// and depositor roles stay administered by whoever administered them, so the new owner should
+    /// switch them with {IBaseMarket-setBorrowerRole} and {ITranche-setDepositorRole}. Tranches
+    /// already removed from the market are not touched.
+    /// `roleId` must be a registry operator role, not PUBLIC ({PublicRole}, {NotOperatorRole}).
+    /// @param roleId The new market owner role id
+    function setMarketOwnerRole(uint64 roleId) external;
 
     /// @notice Set the allocator role on the calling underwriter
     /// @dev The caller must be an underwriter this registry deployed ({UnknownInstance}), so

@@ -75,6 +75,7 @@ contract RoleTableTest is CapDeployer {
         _expectRole(market, IBaseMarket.setUnderwriterRate.selector, ownerRole, "setUnderwriterRate");
         _expectRole(market, IBaseMarket.createTranche.selector, ownerRole, "createTranche");
         _expectRole(market, IBaseMarket.removeTranche.selector, ownerRole, "removeTranche");
+        _expectRole(market, IBaseMarket.setOwnerRole.selector, ownerRole, "setOwnerRole");
         _expectRole(market, IBaseMarket.setTranches.selector, CapRoles.REGISTRY, "setTranches");
 
         // only the designated borrower can draw credit
@@ -361,6 +362,44 @@ contract RoleTableTest is CapDeployer {
         assertEq(
             accessManager.getRoleAdmin(_depositorRole(existing[0])), originalRole, "the older tranches do not move"
         );
+    }
+
+    function test_setOwnerRole_movesEveryOwnerPower() public {
+        (address marketAddr, address[] memory tranches) =
+            _createMarket("handover", defaultMarketOwner, defaultBorrower, capConfig.defaultTrancheWeights);
+        uint64 oldRole = _operatorRoleOf(defaultMarketOwner);
+        uint64 newRole = _assignOperator(makeAddr("newMarketOwner"));
+
+        vm.expectEmit(address(registry));
+        emit IRegistry.SetMarketOwnerRole(marketAddr, oldRole, newRole);
+        IBaseMarket(marketAddr).setOwnerRole(newRole);
+
+        assertEq(registry.marketOwnerRole(marketAddr), newRole);
+        assertEq(accessManager.getTargetFunctionRole(marketAddr, IBaseMarket.setBorrowerRole.selector), newRole);
+        assertEq(accessManager.getTargetFunctionRole(marketAddr, IBaseMarket.setOwnerRole.selector), newRole);
+        for (uint256 i; i < tranches.length; ++i) {
+            assertEq(accessManager.getTargetFunctionRole(tranches[i], ITranche.setDepositorRole.selector), newRole);
+            assertEq(accessManager.getRoleAdmin(_depositorRole(tranches[i])), oldRole, "role admins never move");
+        }
+    }
+
+    function test_setOwnerRole_validation() public {
+        (address marketAddr,) =
+            _createMarket("handover", defaultMarketOwner, defaultBorrower, capConfig.defaultTrancheWeights);
+        uint64 newRole = _assignOperator(makeAddr("newMarketOwner"));
+
+        address stranger = makeAddr("stranger");
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        IBaseMarket(marketAddr).setOwnerRole(newRole);
+
+        vm.expectRevert(IRegistry.PublicRole.selector);
+        IBaseMarket(marketAddr).setOwnerRole(type(uint64).max);
+        vm.expectRevert(IRegistry.NotOperatorRole.selector);
+        IBaseMarket(marketAddr).setOwnerRole(CapRoles.GOVERNOR);
+
+        vm.expectRevert(IRegistry.UnknownMarket.selector);
+        registry.setMarketOwnerRole(newRole);
     }
 
     function test_marketOwnerRole_isZeroForAMarketItDidNotDeploy() public {
