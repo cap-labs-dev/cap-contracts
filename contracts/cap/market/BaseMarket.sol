@@ -66,6 +66,11 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     }
 
     /// @inheritdoc IBaseMarket
+    function setOwnerRole(uint64 roleId) external restricted nonReentrant {
+        IRegistry(_getBaseMarketStorage().registry).setMarketOwnerRole(roleId);
+    }
+
+    /// @inheritdoc IBaseMarket
     function createTranche(address asset, uint256[] calldata weights, uint256 vestingPeriod)
         external
         restricted

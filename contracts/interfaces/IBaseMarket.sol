@@ -184,6 +184,13 @@ interface IBaseMarket {
     /// @param targetHealth The new target health in ray decimals
     function setTargetHealth(uint256 targetHealth) external;
 
+    /// @notice Hand the market's ownership to another role
+    /// @dev Market owner only, so AccessManager enforces the owner's execution delay. Forwards to
+    /// {IRegistry-setMarketOwnerRole}. Single step: a role the owner does not control locks them out
+    /// until Admin remaps it.
+    /// @param roleId The new market owner role id
+    function setOwnerRole(uint64 roleId) external;
+
     /// @notice Set the role permitted to borrow from the market
     /// @dev Must be a registry operator role, not PUBLIC.
     /// @param roleId The borrower role id
