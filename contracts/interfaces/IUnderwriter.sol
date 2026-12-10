@@ -180,8 +180,9 @@ interface IUnderwriter is IPremiumVesting, IERC7540AsyncRedeem {
     /// @notice Set the curator fee taken off premium as it is harvested
     /// @dev Curator only, behind the role's AccessManager execution delay. A zero `recipient`
     /// switches the fee off and requires a zero rate ({CuratorFeeRecipientRequired}). The rate
-    /// must not exceed `MAX_CURATOR_FEE` ({InvalidCuratorFee}). Applies to premium claimed by
-    /// later {report} calls only; already-funded premium is not touched.
+    /// must not exceed `MAX_CURATOR_FEE` ({InvalidCuratorFee}). Reports every registered tranche with
+    /// an open book first, so premium vested before the change pays the previous rate. Positions left
+    /// in removed tranches are not reported and pay the new rate on their next {report}.
     /// @param recipient The address that receives the fee in cUSD
     /// @param rate The share of harvested premium taken, in ray decimals
     function setCuratorFee(address recipient, uint256 rate) external;
