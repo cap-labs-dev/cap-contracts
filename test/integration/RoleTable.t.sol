@@ -204,6 +204,20 @@ contract RoleTableTest is CapDeployer {
         registry.createChildRoles(PUBLIC_ROLE, new address[][](0));
     }
 
+    /// @dev A future operator id cannot be reserved as a parent, so no role can administer itself
+    function test_createChildRoles_rejectsAParentThatDoesNotExistYet() public {
+        address[][] memory members = new address[][](1);
+        members[0] = new address[](1);
+        members[0][0] = makeAddr("member");
+        uint64[] memory roleIds = registry.createChildRoles(CapRoles.GOVERNOR, members);
+
+        vm.expectRevert(IRegistry.NotOperatorRole.selector);
+        registry.createChildRoles(roleIds[0] + 1, members);
+
+        uint64[] memory children = registry.createChildRoles(roleIds[0], members);
+        assertEq(accessManager.getRoleAdmin(children[0]), roleIds[0], "an existing operator role can parent");
+    }
+
     function test_createChildRoles_rejectsZeroAddressMember() public {
         address[][] memory members = new address[][](1);
         members[0] = new address[](1);
