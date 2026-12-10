@@ -241,6 +241,7 @@ contract CheckRoles is Script, InfraSerializer {
             _wired(manager, "Market.setBuffer", market, IBaseMarket.setBuffer.selector, CapRoles.GUARDIAN);
             _wired(manager, "Market.liquidate", market, IFloatingMarket.liquidate.selector, CapRoles.LIQUIDATOR);
             _wired(manager, "Market.writeOff", market, IFloatingMarket.writeOff.selector, CapRoles.GUARDIAN);
+            _wired(manager, "Market.setDefaultedDebt", market, IBaseMarket.setDefaultedDebt.selector, CapRoles.GUARDIAN);
             _notAdmin(manager, "Market.borrow", market, IFloatingMarket.borrow.selector);
             _notAdmin(manager, "Market.fixedBorrow", market, IFixedMarket.borrow.selector);
             _notAdmin(manager, "Market.borrowMore", market, IFixedMarket.borrowMore.selector);

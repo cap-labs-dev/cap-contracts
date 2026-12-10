@@ -138,7 +138,7 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
     /// @inheritdoc IFixedMarket
     function repay(uint256 id, uint256 amount) external nonReentrant returns (uint256 repaid) {
         _requireLoan(id);
-        repaid = _debtCheck(debt[id], amount);
+        repaid = _debtCheck(Math.min(debt[id], _repayable(_totalDebt)), amount);
         debt[id] -= repaid;
         _totalDebt -= repaid;
         _repay(repaid);
@@ -416,6 +416,7 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
     /// @param extension The seconds added to expiry, including any arrears
     /// @param maxPremium The maximum combined premium accepted for this extension
     function _extend(uint256 id, uint256 extension, uint256 maxPremium) internal {
+        _requireNotDefaulted();
         expiry[id] += extension;
         (uint256 liquidityPremium, uint256 underwriterPremium) = _premiumStillToMint(debt[id], extension, 0);
         uint256 premium = liquidityPremium + underwriterPremium;
