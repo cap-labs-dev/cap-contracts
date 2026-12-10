@@ -10,15 +10,19 @@ pragma solidity 0.8.36;
 /// proceeds stop vesting into stcUSD and collect there. It answers the {lastNotify} and
 /// {lockDuration} calls `distribute` makes, which a plain wallet cannot.
 /// 2. Complete the v1 unwind: loans repaid, reserve divested and its interest realized, everything
-/// back in USDC on cUSD. The v1 harvest functions live on cUSD and are gone once it is upgraded.
+/// back in USDC on cUSD. Pause each Lender reserve with `pauseAsset` before its final repayment, so
+/// a `realizeInterest` in the same block cannot leave borrow dust. Once its interest is realized, set
+/// each fractional-reserve vault to zero, so donated vault shares cannot show as unrealized interest.
+/// The v1 harvest functions live on cUSD and are gone once it is upgraded.
 /// v1 priced mints and burns off the oracle, so the USDC it records falls slightly short of the cUSD
 /// supply even after a full unwind; the executor approves the migrator for that shortfall.
 /// 3. If stcUSD holds an un-notified balance, call its `notify`; wait out any running release.
 /// 4. Grant the migrator v1 upgrade access on both proxies.
 /// 5. Configure the v2 AccessManager, so the upgrader can upgrade both tokens once they are on v2.
-/// 6. The executor calls {migrate} with a cap on the top-up and a tolerance on the stcUSD price
-/// jump; it refuses to finish unless steps 1 to 3 and 5 are done. A donation to stcUSD beyond the
-/// tolerance can be waited out as in step 3, or accepted with a wider tolerance.
+/// 6. The executor checks every {migrate} gate off-chain, then calls {migrate} in a private
+/// transaction with a cap on the top-up and a tolerance on the stcUSD price jump; it refuses to
+/// finish unless steps 1 to 3 and 5 are done. A donation to stcUSD beyond the tolerance can be
+/// waited out as in step 3, or accepted with a wider tolerance.
 /// Recover forward: v2 never updates v1 stcUSD's `storedTotal`, so rolling the proxies back to v1
 /// after holders have moved through v2 would let early v1 redeemers be paid from later ones.
 interface IMigrator {
