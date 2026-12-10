@@ -75,7 +75,7 @@ contract DeployInfra is CreateXUtils {
                     "cUSD",
                     irmAddr,
                     users.reserveVault,
-                    Registry(implementations.registry).DEFAULT_VESTING_PERIOD()
+                    Registry(implementations.registry).DEFAULT_STABLECOIN_VESTING_PERIOD()
                 )
             )
         );
