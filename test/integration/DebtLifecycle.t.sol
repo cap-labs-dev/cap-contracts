@@ -232,7 +232,7 @@ contract DebtLifecycleTest is CapDeployer {
         vm.prank(defaultBorrower);
         bundle.market.borrow(defaultBorrower, 500e18);
 
-        bundle.market.setLiquidationThreshold(1e27);
+        _setLiquidationThreshold(address(bundle.market), 1e27);
         // capital $505, debt $500: healthy at lt = 1, but short of capital / 1.02
         _setPrice(address(collateral), 0.505e18);
 
@@ -300,7 +300,9 @@ contract DebtLifecycleTest is CapDeployer {
         vm.prank(defaultLiquidator);
         (uint256 repaid, uint256 slashedValue) = bundle.market.liquidate(defaultLiquidator, repayAmount);
 
-        assertApproxEqRel(slashedValue, repaid.rayMul(1e27 + irm.liquidationBonus()), 0.001e18, "plain bonus");
+        assertApproxEqRel(
+            slashedValue, repaid.rayMul(1e27 + capConfig.defaultLiquidationBonus), 0.001e18, "plain bonus"
+        );
     }
 
     // ── a distressed market can still be recapitalised ───────────────────────

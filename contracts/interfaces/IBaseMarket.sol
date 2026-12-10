@@ -21,7 +21,6 @@ interface IBaseMarket {
     /// @param targetHealth The target health in ray decimals
     /// @param loanToValue The loan-to-value ratio in ray decimals
     /// @param buffer The liquidation buffer in ray decimals
-    /// @param liquidationThreshold The liquidation threshold in ray decimals
     /// @param tranches The tranches and their weights
     /// @param registry The registry that deployed and configures the market
     /// @param marketMultiplier The liquidity-rate multiplier in ray decimals. Zero reads as one ray.
@@ -33,7 +32,6 @@ interface IBaseMarket {
         uint256 targetHealth;
         uint256 loanToValue;
         uint256 buffer;
-        uint256 liquidationThreshold;
         Tranche[] tranches;
         uint256 marketMultiplier;
     }
@@ -43,9 +41,6 @@ interface IBaseMarket {
 
     /// @notice The buffer is below 10% or is not strictly below the liquidation threshold
     error InvalidBuffer();
-
-    /// @notice The liquidation threshold exceeds the maximum or is not above the buffer
-    error InvalidLiquidationThreshold();
 
     /// @notice The target health is below the minimum allowed value
     error InvalidTargetHealth();
@@ -123,10 +118,6 @@ interface IBaseMarket {
     /// @param buffer The new buffer in ray decimals
     event SetBuffer(uint256 buffer);
 
-    /// @notice Emitted when the liquidation threshold is updated
-    /// @param liquidationThreshold The new liquidation threshold in ray decimals
-    event SetLiquidationThreshold(uint256 liquidationThreshold);
-
     /// @notice Emitted when the target health is updated
     /// @param targetHealth The new target health in ray decimals
     event SetTargetHealth(uint256 targetHealth);
@@ -167,18 +158,15 @@ interface IBaseMarket {
     event ChargeProtocolFee(address indexed receiver, uint256 liquidityFee, uint256 underwriterFee);
 
     /// @notice Set the loan-to-value ratio
+    /// @dev `loanToValue + buffer` must not exceed {liquidationThreshold}.
     /// @param loanToValue The new loan-to-value ratio in ray decimals
     function setLoanToValue(uint256 loanToValue) external;
 
     /// @notice Set the liquidation buffer
-    /// @dev Must be at least 0.1e27 and strictly below {liquidationThreshold}. Credit capacity uses
-    /// `min(loanToValue, liquidationThreshold - buffer)`, so raising the buffer can tighten an existing LTV setting.
+    /// @dev Must be at least 0.1e27 and strictly below {liquidationThreshold}. Each tranche's credit uses
+    /// `min(loanToValue, assetThreshold - buffer)`, so raising the buffer can tighten an existing LTV setting.
     /// @param buffer The new buffer in ray decimals
     function setBuffer(uint256 buffer) external;
-
-    /// @notice Set the liquidation threshold
-    /// @param liquidationThreshold The new liquidation threshold in ray decimals
-    function setLiquidationThreshold(uint256 liquidationThreshold) external;
 
     /// @notice Set the target health
     /// @param targetHealth The new target health in ray decimals
@@ -192,8 +180,9 @@ interface IBaseMarket {
     /// @notice Add a junior tranche to this market and reweight the waterfall
     /// @dev Market owner only, so AccessManager enforces the owner's execution delay. Forwards to
     /// {IRegistry-createTranche}. `weights` covers the whole waterfall, including the new junior.
-    /// Reverts {TooManyTranches} at ten, {Unhealthy} if unhealthy after reweighting, and
-    /// {IOracle-PriceError} if the asset has no price.
+    /// Reverts {TooManyTranches} at ten, {Unhealthy} if unhealthy after reweighting,
+    /// {IOracle-PriceError} if the asset has no price, and {IRegistry-UnconfiguredAsset} if it has no
+    /// {IInterestRateModel-assetRisk}.
     /// @param asset The asset for the new tranche
     /// @param weights The resulting waterfall weights in ray decimals, last entry is the new tranche
     /// @param vestingPeriod The initial premium vesting time constant in seconds, from 1 through 1e27
@@ -206,8 +195,9 @@ interface IBaseMarket {
     /// @dev Market owner only. Reverts {InvalidTrancheCount} unless `weights` has one entry fewer
     /// than the market has tranches, {TrancheNotSet} if `tranche` is not listed, {Unhealthy} if
     /// unhealthy afterwards, and {Undercovered} if the remaining tranches, each counted up to its
-    /// {ITranche-maxCapital}, cannot back the debt at `LT - buffer`. The removed tranche is retired,
-    /// so it takes no further deposits, and its {lockedValue} is zero, so its holders can exit.
+    /// {ITranche-maxCapital}, cannot back the debt at their own `assetThreshold - buffer`. The removed
+    /// tranche is retired, so it takes no further deposits, and its {lockedValue} is zero, so its holders
+    /// can exit.
     /// @param tranche The tranche to remove
     /// @param weights The remaining tranches' weights in ray decimals, in their current order
     function removeTranche(address tranche, uint256[] calldata weights) external;
@@ -258,6 +248,8 @@ interface IBaseMarket {
     function registry() external view returns (address);
 
     /// @notice Get the liquidation threshold in ray decimals
+    /// @dev Derived from the tranches' assets: each {IInterestRateModel-assetRisk} threshold weighted by the
+    /// tranche's {ITranche-totalCapital}. With no capital, the lowest threshold. Zero with no tranches.
     /// @return The liquidation threshold in ray decimals
     function liquidationThreshold() external view returns (uint256);
 
@@ -302,12 +294,13 @@ interface IBaseMarket {
     function utilization() external view returns (uint256 utilization);
 
     /// @notice Get the maximum liquidatable debt
-    /// @dev Uses one capital valuation to target {targetHealth}, capped at {recoverableDebt}.
+    /// @dev Uses one capital valuation to target {targetHealth}, capped at {recoverableDebt}. Walks the tranches
+    /// junior first, each at its asset's threshold and bonus, as liquidation slashes them.
     /// @return liquidatable The maximum liquidatable debt, in stablecoin units (18 decimals)
     function maxLiquidatable() external view returns (uint256 liquidatable);
 
     /// @notice Get the debt that fully liquidating every tranche could still repay
-    /// @dev Collateral clears at `1 + liquidationBonus` per unit of debt.
+    /// @dev Each tranche's collateral clears at `1 + liquidationBonus` of its asset per unit of debt.
     /// @return recoverable The recoverable debt, in stablecoin units (18 decimals)
     function recoverableDebt() external view returns (uint256 recoverable);
 
@@ -318,8 +311,9 @@ interface IBaseMarket {
 
     /// @notice Get the capital a tranche must keep locked to back the market's debt
     /// @dev USD, 18 decimals, rounded up. Juniors lock first, each counted up to its
-    /// {ITranche-maxCapital}. Zero when the market has no debt or the tranche is not listed,
-    /// without consulting the oracle.
+    /// {ITranche-maxCapital} and backing debt at its asset's `threshold - buffer`. A tranche whose asset
+    /// threshold is at or below the buffer locks all of its capital. Zero when the market has no debt or
+    /// the tranche is not listed, without consulting the oracle.
     /// @param tranche The tranche address
     /// @return value The locked capital value in USD (18 decimals)
     function lockedValue(address tranche) external view returns (uint256 value);
@@ -336,8 +330,8 @@ interface IBaseMarket {
     function availableCredit() external view returns (uint256 credit);
 
     /// @notice Get the credit limit
-    /// @dev Sum of each attached tranche's {ITranche-capitalLimit}, then `min(loanToValue, liquidationThreshold - buffer)`.
-    /// Lowering `liquidationThreshold` or raising `buffer` caps new credit even when the stored `loanToValue` is higher.
+    /// @dev Sum of each attached tranche's {ITranche-capitalLimit} at `min(loanToValue, assetThreshold - buffer)`.
+    /// Lowering an asset's threshold or raising `buffer` caps new credit even when the stored `loanToValue` is higher.
     /// @return limit The credit limit in USD (18 decimals)
     function creditLimit() external view returns (uint256 limit);
 }
