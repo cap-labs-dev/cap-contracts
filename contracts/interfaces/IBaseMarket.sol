@@ -189,6 +189,7 @@ interface IBaseMarket {
     function defaultedDebt() external view returns (uint256 amount);
 
     /// @notice Set the target health
+    /// @dev Bounded to [1.25e27, 2e27].
     /// @param targetHealth The new target health in ray decimals
     function setTargetHealth(uint256 targetHealth) external;
 
