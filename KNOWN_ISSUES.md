@@ -143,7 +143,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 #### Seeding an empty tranche costs the Underwriter pool
 
 - **Issue:** An allocation into an empty tranche creates 1,000 permanent dead shares after pool issuance has been quoted, reducing pool NAV.
-- **Accepted:** This one-time cost per newly funded tranche is borne through pool NAV. It is measured in smallest share units and is not necessarily charged solely to the new depositor.
+- **Accepted:** This one-time cost per newly funded tranche is borne through pool NAV. It is measured in smallest share units and is not necessarily charged solely to the new depositor. The pool's first deposit must be at least 100,000 wei, so one seed costs a new pool at most 1% of par.
 
 ### Liquidation and collateral pricing
 

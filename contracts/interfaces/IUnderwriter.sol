@@ -28,6 +28,11 @@ interface IUnderwriter is IPremiumVesting, IERC7540AsyncRedeem {
     /// @notice The deposit left the underwriter retired or below its kill threshold
     error UnderwriterKilled();
 
+    /// @notice The first deposit is below the minimum
+    /// @param assets The assets deposited
+    /// @param minimum The smallest first deposit
+    error FirstDepositTooSmall(uint256 assets, uint256 minimum);
+
     /// @notice The curator fee rate exceeds the maximum
     error InvalidCuratorFee();
 
@@ -246,7 +251,8 @@ interface IUnderwriter is IPremiumVesting, IERC7540AsyncRedeem {
 
     /// @notice Deposit assets for shares
     /// @dev Caller must hold the depositor role; the receiver is unrestricted. Bounded by {maxDeposit},
-    /// and reverts {ZeroShares} if the deposit would mint no shares.
+    /// and reverts {ZeroShares} if the deposit would mint no shares. The first deposit must be at
+    /// least 100,000 wei, so seeding an empty tranche costs the pool at most 1% of par.
     /// @param assets The assets to deposit
     /// @param receiver The account receiving the shares
     /// @return shares The shares minted
