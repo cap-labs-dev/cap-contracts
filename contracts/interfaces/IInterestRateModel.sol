@@ -14,7 +14,7 @@ interface IInterestRateModel {
     /// @notice The liquidation bonus is invalid
     error InvalidLiquidationBonus();
 
-    /// @notice The kink must not exceed full utilization
+    /// @notice The kink must not exceed full utilization and the top of the curve must not exceed the maximum rate
     error InvalidSlopes();
 
     /// @notice The averaging period must sit inside the bounded window
@@ -124,12 +124,12 @@ interface IInterestRateModel {
     /// @param stablecoin The stablecoin address
     /// @param minimumMarketMultiplier The minimum market multiplier in ray decimals, at or below one ray.
     /// Markets read this band in {IBaseMarket-setMarketMultiplier}; an unset market reads as one ray.
-    /// @param maximumMarketMultiplier The maximum market multiplier in ray decimals, at or above one ray
-    /// @param maximumUnderwriterRate The maximum underwriter rate per year in ray decimals
+    /// @param maximumMarketMultiplier The maximum market multiplier in ray decimals, from one ray to 10e27
+    /// @param maximumUnderwriterRate The maximum underwriter rate per year in ray decimals, at most 10e27
     /// @param averagingPeriod The averaging period in seconds, inside the bounded window
     /// @param buffer The default liquidation buffer for new markets in ray decimals (at least 0.1e27, below one ray)
     /// @param targetHealth The default target health for new markets in ray decimals (min 1.25e27)
-    /// @param liquiditySlopes The liquidity rate curve in ray decimals. The kink must not exceed one ray.
+    /// @param liquiditySlopes The liquidity rate curve in ray decimals, bounded as in {setLiquiditySlopes}
     function initialize(
         address authority,
         address stablecoin,
@@ -147,11 +147,13 @@ interface IInterestRateModel {
     function updateLiquidityRate() external;
 
     /// @notice Set the liquidity slopes
-    /// @param slopes The rate curve in ray decimals. The kink must not exceed one ray.
+    /// @param slopes The rate curve in ray decimals. The kink must not exceed one ray and
+    /// `base + slope0 + slope1` must not exceed 10e27.
     function setLiquiditySlopes(Slopes memory slopes) external;
 
     /// @notice Set the term multiplier slope
-    /// @param slope The excess over one ray at zero term, in ray decimals. Zero makes the multiplier flat.
+    /// @param slope The excess over one ray at zero term, in ray decimals, at most 10e27. Zero makes the
+    /// multiplier flat.
     function setTermMultiplierSlope(uint256 slope) external;
 
     /// @notice Set an asset's liquidation threshold and bonus
