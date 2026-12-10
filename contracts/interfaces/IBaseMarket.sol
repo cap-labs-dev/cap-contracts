@@ -14,7 +14,7 @@ interface IBaseMarket {
         uint256 weight;
     }
 
-    /// @custom:storage-location cap.storage.BaseMarket
+    /// @custom:storage-location erc7201:cap.storage.BaseMarket
     /// @param name The market name
     /// @param stablecoin The stablecoin address
     /// @param irm The interest rate model address
