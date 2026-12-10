@@ -221,35 +221,23 @@ contract DebtLifecycleTest is CapDeployer {
         bundle.market.writeOff();
     }
 
-    /// @dev When `lt * (1 + bonus) > 1e27`, {unrecoverableDebt} can be positive while
-    /// {healthiness} is still at or above one ray. At the deploy 2% bonus that band starts
-    /// above `lt` 0.9804; the write-off would be at most ~1.96% of collateral. Liquidation
-    /// already reverts {IBaseMarket-Healthy} there. Write-off must as well.
-    function test_writeOff_revertsHealthyInTheLtBonusBand() public {
+    /// @dev `lt * (1 + bonus)` is held below one, so the band where {unrecoverableDebt} is positive
+    /// while {healthiness} is still at or above one ray no longer exists. Near the highest threshold the
+    /// deploy 2% bonus allows, debt short of `capital / 1.02` is already unhealthy.
+    function test_unrecoverableDebtIsNeverHealthy() public {
         MarketBundle memory bundle = _createReadyMarket("Floating");
         _fundTranche(bundle.tranche0Addr, makeAddr("senior"), 1_000e18);
 
         vm.prank(defaultBorrower);
         bundle.market.borrow(defaultBorrower, 500e18);
 
-        _setLiquidationThreshold(address(bundle.market), 1e27);
-        // capital $505, debt $500: healthy at lt = 1, but short of capital / 1.02
+        _setLiquidationThreshold(address(bundle.market), 0.98e27);
+        // capital $505, debt $500: short of capital / 1.02
         _setPrice(address(collateral), 0.505e18);
 
-        assertGe(bundle.market.healthiness(), 1e27, "still healthy");
-        assertGt(bundle.market.unrecoverableDebt(), 0, "bonus math already calls it unrecoverable");
-        assertLe(
-            bundle.market.unrecoverableDebt(),
-            bundle.market.totalCapital() * 196 / 10_000,
-            "loss is at most ~1.96% of collateral"
-        );
-
-        vm.prank(defaultLiquidator);
-        vm.expectRevert(IBaseMarket.Healthy.selector);
-        bundle.market.liquidate(defaultLiquidator, 1e18);
-
-        vm.expectRevert(IBaseMarket.Healthy.selector);
-        bundle.market.writeOff();
+        assertGt(bundle.market.unrecoverableDebt(), 0, "bonus math calls it unrecoverable");
+        assertLt(bundle.market.healthiness(), 1e27, "and the market is unhealthy");
+        assertGt(bundle.market.maxLiquidatable(), 0, "so liquidation can reach it");
     }
 
     /// A fixed market write off is per loan but still capped by the market wide shortfall, so the

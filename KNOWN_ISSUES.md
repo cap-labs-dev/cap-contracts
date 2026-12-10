@@ -147,15 +147,9 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 ### Liquidation and collateral pricing
 
-#### Write-offs can leave healthy, unliquidatable debt
-
-- **Issue:** A floating write-off can leave healthy residual debt. A nonzero buffer does not prevent this.
-- **Accepted:** The guardian can write off unrecoverable debt even if the residual becomes unliquidatable.
-- **Mitigation:** The 10-percentage-point minimum buffer prevents immediate renewed borrowing against unchanged collateral after a full floating write-off. Guardians should liquidate before writing off when the residual would become healthy; the buffer does not enforce that ordering.
-
 #### Raising an asset's liquidation bonus can make existing debt unrecoverable
 
-- **Issue:** Every market reads each asset's liquidation bonus live, and recoverable debt is the sum of each tranche's `capital / (1 + liquidationBonus)`. Raising an asset's bonus lowers recoverable debt in every market holding it at once. Where debt has grown past the credit limit through accrual, arrears, or a fall in collateral value, part of it can become unrecoverable. If `LT × (1 + liquidationBonus) > 1` (using fractional ratios), that part can still be healthy and therefore not liquidatable.
+- **Issue:** Every market reads each asset's liquidation bonus live, and recoverable debt is the sum of each tranche's `capital / (1 + liquidationBonus)`. Raising an asset's bonus lowers recoverable debt in every market holding it at once. Where debt has grown past the credit limit through accrual, arrears, or a fall in collateral value, part of it can become unrecoverable. Because every asset keeps `LT × (1 + liquidationBonus) < 1` (using fractional ratios), that part always leaves the market unhealthy and liquidatable.
 - **Accepted:** Governance can change the bonus up to `MAX_LIQUIDATION_BONUS` at any time. The setter does not check market state.
 - **Rationale:** Debt within the credit limit stays recoverable at any allowed bonus: credit is at most `LT - buffer`, at most 90% of collateral, while at a 10% bonus recoverable debt is about 90.91% of collateral. Blocking increases while a market is distressed would also prevent raising liquidator incentives when they are most needed.
 - **Mitigation:** Before raising the bonus, governance should review markets whose debt exceeds their credit limit. An execution delay can be applied to `setAssetRisk` through AccessManager role configuration. A higher bonus does not write off debt; write-offs remain a separate guardian action.

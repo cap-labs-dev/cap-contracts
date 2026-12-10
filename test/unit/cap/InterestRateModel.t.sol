@@ -125,6 +125,15 @@ contract InterestRateModelTest is BaseTest {
         vm.expectRevert(IInterestRateModel.InvalidLiquidationBonus.selector);
         irm.setAssetRisk(asset, 0.8e27, 0.1e27 + 1);
 
+        // threshold * (1 + bonus) must stay strictly below one
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 1e27, 0);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 0.9804e27, 0.02e27);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 0.9091e27, 0.1e27);
+        irm.setAssetRisk(asset, 0.909e27, 0.1e27);
+
         vm.prank(stranger);
         vm.expectRevert();
         irm.setAssetRisk(asset, 0.8e27, 0.01e27);
