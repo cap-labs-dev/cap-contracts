@@ -177,7 +177,9 @@ contract TrancheRemovalTest is CapDeployer {
         assertEq(swap.totalCapital(), 0, "unowned residue is not priced");
         assertEq(swap.activeCapital(), 0);
         vm.prank(bundle.marketAddr);
-        assertEq(swap.slash(1e18, address(this)), 0, "nothing anyone owns to slash");
+        (uint256 slashed, bool exhausted) = swap.slash(1e18, address(this));
+        assertEq(slashed, 0, "nothing anyone owns to slash");
+        assertTrue(exhausted, "so the next tranche is asked");
 
         _setPrice(address(collateral), 0.6e18);
         assertLt(bundle.market.healthiness(), 1e27, "the senior's price fell");
