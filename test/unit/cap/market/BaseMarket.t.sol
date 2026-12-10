@@ -30,8 +30,8 @@ contract MarketHealthHarness is BaseMarket {
         return debt;
     }
 
-    function checkLiquidation() external view returns (uint256) {
-        return _checkLiquidation(totalCapital(), debt);
+    function checkLiquidation() external view returns (uint256 liquidatable) {
+        (liquidatable,) = _checkLiquidation(debt);
     }
 }
 
@@ -45,10 +45,9 @@ contract MarketHealthTest is BaseTest {
         address irm = makeAddr("irm");
         vm.mockCall(registry, abi.encodeWithSignature("irm()"), abi.encode(irm));
         vm.mockCall(registry, abi.encodeWithSignature("stablecoin()"), abi.encode(makeAddr("stablecoin")));
-        vm.mockCall(irm, abi.encodeCall(IInterestRateModel.liquidationThreshold, ()), abi.encode(0.8e27));
         vm.mockCall(irm, abi.encodeCall(IInterestRateModel.buffer, ()), abi.encode(0.1e27));
         vm.mockCall(irm, abi.encodeCall(IInterestRateModel.targetHealth, ()), abi.encode(1.25e27));
-        vm.mockCall(irm, abi.encodeWithSignature("liquidationBonus()"), abi.encode(0.1e27));
+        vm.mockCall(irm, abi.encodeWithSelector(IInterestRateModel.assetRisk.selector), abi.encode(0.8e27, 0.1e27));
         market = MarketHealthHarness(
             _deployProxy(
                 address(new MarketHealthHarness()),
@@ -57,6 +56,7 @@ contract MarketHealthTest is BaseTest {
         );
         vm.mockCall(tranche, abi.encodeCall(ITranche.market, ()), abi.encode(address(market)));
         vm.mockCall(tranche, abi.encodeCall(ITranche.totalCapital, ()), abi.encode(10e27));
+        vm.mockCall(tranche, abi.encodeWithSignature("asset()"), abi.encode(makeAddr("asset")));
         IBaseMarket.Tranche[] memory ts = new IBaseMarket.Tranche[](1);
         ts[0] = IBaseMarket.Tranche(tranche, RAY);
         market.setTranches(ts);
@@ -298,7 +298,6 @@ contract BaseMarketTest is BaseTest {
         vm.mockCall(registry, abi.encodeWithSignature("irm()"), abi.encode(irm));
         vm.mockCall(registry, abi.encodeWithSignature("stablecoin()"), abi.encode(scoin));
         _mockProtocolFee(address(0), 0, 0);
-        vm.mockCall(irm, abi.encodeWithSignature("liquidationThreshold()"), abi.encode(uint256(0.9e27)));
         vm.mockCall(irm, abi.encodeWithSignature("buffer()"), abi.encode(uint256(0.1e27)));
         vm.mockCall(irm, abi.encodeWithSignature("targetHealth()"), abi.encode(uint256(1.25e27)));
         vm.mockCall(scoin, abi.encodeWithSignature("fundCreditBacked(uint256)"), "");

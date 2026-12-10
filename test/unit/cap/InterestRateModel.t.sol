@@ -19,6 +19,7 @@ contract InterestRateModelTest is BaseTest {
     address internal stranger = makeAddr("stranger");
 
     function setUp() public {
+        IInterestRateModel.Slopes memory slopes;
         _setUpAccessManager();
         stablecoin = new MockUtilizationSource();
 
@@ -28,18 +29,7 @@ contract InterestRateModelTest is BaseTest {
                 address(impl),
                 abi.encodeCall(
                     InterestRateModel.initialize,
-                    (
-                        address(accessManager),
-                        address(stablecoin),
-                        0.5e27,
-                        2e27,
-                        1e27,
-                        0.02e27,
-                        1 hours,
-                        0.8e27,
-                        0.1e27,
-                        1.25e27
-                    )
+                    (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
                 )
             )
         );
@@ -64,23 +54,16 @@ contract InterestRateModelTest is BaseTest {
     }
 
     function test_setRiskDefaults_updatesAndBounds() public {
-        assertEq(irm.liquidationThreshold(), 0.8e27);
         assertEq(irm.buffer(), 0.1e27);
         assertEq(irm.targetHealth(), 1.25e27);
 
-        irm.setLiquidationThreshold(0.9e27);
         irm.setBuffer(0.2e27);
         irm.setTargetHealth(1.5e27);
-        assertEq(irm.liquidationThreshold(), 0.9e27);
         assertEq(irm.buffer(), 0.2e27);
         assertEq(irm.targetHealth(), 1.5e27);
 
-        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
-        irm.setLiquidationThreshold(1e27 + 1);
-        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
-        irm.setLiquidationThreshold(0.2e27);
         vm.expectRevert(IInterestRateModel.InvalidBuffer.selector);
-        irm.setBuffer(0.9e27);
+        irm.setBuffer(1e27);
         vm.expectRevert(IInterestRateModel.InvalidBuffer.selector);
         irm.setBuffer(0.1e27 - 1);
         irm.setBuffer(0.1e27);
@@ -90,25 +73,39 @@ contract InterestRateModelTest is BaseTest {
     }
 
     function test_initialize_rejectsBufferBelowTenPercent() public {
+        IInterestRateModel.Slopes memory slopes;
         InterestRateModel impl = new InterestRateModel();
         vm.expectRevert(IInterestRateModel.InvalidBuffer.selector);
         _deployProxy(
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    0.5e27,
-                    2e27,
-                    1e27,
-                    0.02e27,
-                    1 hours,
-                    0.8e27,
-                    0.1e27 - 1,
-                    1.25e27
-                )
+                (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27 - 1, 1.25e27, slopes)
             )
+        );
+    }
+
+    function test_initialize_setsLiquiditySlopes() public {
+        IInterestRateModel.Slopes memory slopes =
+            IInterestRateModel.Slopes({ base: 0.05e27, slope0: 0.05e27, slope1: 0.1e27, kink: 0.8e27 });
+        address impl = address(new InterestRateModel());
+        InterestRateModel model = InterestRateModel(_deployProxy(impl, _initWithSlopes(slopes)));
+
+        (uint256 base, uint256 slope0, uint256 slope1, uint256 kink) = model.liquiditySlopes();
+        assertEq(base, 0.05e27);
+        assertEq(slope0, 0.05e27);
+        assertEq(slope1, 0.1e27);
+        assertEq(kink, 0.8e27);
+
+        slopes.kink = 1e27 + 1;
+        vm.expectRevert(IInterestRateModel.InvalidSlopes.selector);
+        _deployProxy(impl, _initWithSlopes(slopes));
+    }
+
+    function _initWithSlopes(IInterestRateModel.Slopes memory slopes) internal view returns (bytes memory data) {
+        data = abi.encodeCall(
+            InterestRateModel.initialize,
+            (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
         );
     }
 
@@ -127,34 +124,69 @@ contract InterestRateModelTest is BaseTest {
         assertEq(point.maximumMarketMultiplier(), 1e27);
     }
 
-    function _initWithBand(uint256 minimum, uint256 maximum) internal view returns (bytes memory data) {
+    function test_initialize_boundsTheMaximumMultiplierAndUnderwriterRate() public {
+        address impl = address(new InterestRateModel());
+
+        vm.expectRevert(IInterestRateModel.InvalidMultiplier.selector);
+        _deployProxy(impl, _initWithBand(1e27, 10e27 + 1));
+
+        vm.expectRevert(IInterestRateModel.InvalidRate.selector);
+        _deployProxy(impl, _initWithMaximumUnderwriterRate(10e27 + 1));
+
+        InterestRateModel edge = InterestRateModel(_deployProxy(impl, _initWithMaximumUnderwriterRate(10e27)));
+        assertEq(edge.maximumUnderwriterRate(), 10e27);
+        edge = InterestRateModel(_deployProxy(impl, _initWithBand(1e27, 10e27)));
+        assertEq(edge.maximumMarketMultiplier(), 10e27);
+    }
+
+    function _initWithMaximumUnderwriterRate(uint256 rate) internal view returns (bytes memory data) {
+        IInterestRateModel.Slopes memory slopes;
         data = abi.encodeCall(
             InterestRateModel.initialize,
-            (
-                address(accessManager),
-                address(stablecoin),
-                minimum,
-                maximum,
-                1e27,
-                0.02e27,
-                1 hours,
-                0.8e27,
-                0.1e27,
-                1.25e27
-            )
+            (address(accessManager), address(stablecoin), 0.5e27, 2e27, rate, 1 hours, 0.1e27, 1.25e27, slopes)
         );
     }
 
-    function test_setLiquidationBonus_updatesAndBounds() public {
-        irm.setLiquidationBonus(0.05e27);
-        assertEq(irm.liquidationBonus(), 0.05e27);
+    function _initWithBand(uint256 minimum, uint256 maximum) internal view returns (bytes memory data) {
+        IInterestRateModel.Slopes memory slopes;
+        data = abi.encodeCall(
+            InterestRateModel.initialize,
+            (address(accessManager), address(stablecoin), minimum, maximum, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
+        );
+    }
 
+    function test_setAssetRisk_updatesAndBounds() public {
+        address asset = makeAddr("asset");
+        (uint256 threshold, uint256 bonus) = irm.assetRisk(asset);
+        assertEq(threshold, 0, "unconfigured threshold");
+        assertEq(bonus, 0, "unconfigured bonus");
+
+        vm.expectEmit(address(irm));
+        emit IInterestRateModel.SetAssetRisk(asset, 0.8e27, 0.05e27);
+        irm.setAssetRisk(asset, 0.8e27, 0.05e27);
+        (threshold, bonus) = irm.assetRisk(asset);
+        assertEq(threshold, 0.8e27);
+        assertEq(bonus, 0.05e27);
+
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 1e27 + 1, 0.05e27);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 0.1e27, 0.05e27);
         vm.expectRevert(IInterestRateModel.InvalidLiquidationBonus.selector);
-        irm.setLiquidationBonus(0.1e27 + 1);
+        irm.setAssetRisk(asset, 0.8e27, 0.1e27 + 1);
+
+        // threshold * (1 + bonus) must stay strictly below one
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 1e27, 0);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 0.9804e27, 0.02e27);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 0.9091e27, 0.1e27);
+        irm.setAssetRisk(asset, 0.909e27, 0.1e27);
 
         vm.prank(stranger);
         vm.expectRevert();
-        irm.setLiquidationBonus(0.01e27);
+        irm.setAssetRisk(asset, 0.8e27, 0.01e27);
     }
 
     function test_initialLiquidityIndexIsRay() public view {
@@ -341,6 +373,23 @@ contract InterestRateModelTest is BaseTest {
         assertEq(irm.termMultiplier(0.5e27), 1.25e27, "linear through the range");
         assertEq(irm.termMultiplier(1e27), 1e27, "one ray at the maximum term");
         assertEq(irm.termMultiplier(2e27), 1e27, "flat beyond the maximum term");
+    }
+
+    function test_setTermMultiplierSlope_aboveMaximum_reverts() public {
+        vm.expectRevert(IInterestRateModel.InvalidMultiplier.selector);
+        irm.setTermMultiplierSlope(10e27 + 1);
+
+        irm.setTermMultiplierSlope(10e27);
+        assertEq(irm.termMultiplierSlope(), 10e27);
+    }
+
+    function test_setLiquiditySlopes_aboveMaximumRate_reverts() public {
+        vm.expectRevert(IInterestRateModel.InvalidSlopes.selector);
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 1e27, slope0: 4e27, slope1: 5e27 + 1, kink: 0.8e27 }));
+
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 1e27, slope0: 4e27, slope1: 5e27, kink: 0.8e27 }));
+        (,, uint256 slope1,) = irm.liquiditySlopes();
+        assertEq(slope1, 5e27);
     }
 
     function test_termMultiplier_defaultsToOneRay() public view {

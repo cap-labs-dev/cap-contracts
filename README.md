@@ -26,17 +26,21 @@ Floating debt grows by the product of the liquidity and underwriter indexes, so 
 
 Core implementations are in [contracts/cap](contracts/cap), public interfaces in [contracts/interfaces](contracts/interfaces), and premium accounting in [PremiumVesting.sol](contracts/utils/PremiumVesting.sol).
 
+### Collateral risk
+
+Liquidation threshold (LT) and liquidation bonus are set per collateral asset by the governor with `IInterestRateModel.setAssetRisk`, and a tranche can only be created for a configured asset. Markets read them live. Health is `Σ capitalᵢ × LTᵢ / debt`, each tranche's credit is `capitalLimitᵢ × min(LTV, LTᵢ - buffer)`, and liquidation slashes junior first at each tranche's own bonus. The market's `liquidationThreshold()` is the capital-weighted LT of its tranches; `loanToValue + buffer` must not exceed it when either is set.
+
 ### Write-offs and market health
 
-A guardian can write off derived unrecoverable debt while a market is unhealthy. A write-off reduces market debt and credit-backed cUSD supply and increases recognized cUSD bad debt, without slashing collateral or adding reserves. The remaining debt may be healthy: the health requirement applies before the write-off, and continued liquidatability is not guaranteed. Liquidation is blocked while the remaining market debt is healthy.
+A guardian can write off derived unrecoverable debt while a market is unhealthy. A write-off reduces market debt and credit-backed cUSD supply and increases recognized cUSD bad debt, without slashing collateral or adding reserves. Each asset's risk must keep `LT × (1 + liquidationBonus)` strictly below one, so the remaining debt stays unhealthy and liquidatable.
 
-Ignoring integer rounding, a full floating-market write-off with nonzero remaining debt leaves debt at `capital / (1 + liquidationBonus)` and health at `LT × (1 + liquidationBonus)`, with ratios expressed as fractions. With a 2% liquidation bonus, the remaining debt can be healthy at an LT of approximately 98.0392% or higher. The buffer affects collateral locking and LTV validation, but does not enter the health or recoverable-debt calculation.
+Ignoring integer rounding, a full floating-market write-off with nonzero remaining debt leaves debt at `capital / (1 + liquidationBonus)` and health at `LT × (1 + liquidationBonus)`, with ratios expressed as fractions. Since that product is below one, a written-off market stays liquidatable until its collateral is recovered. With a 2% liquidation bonus the highest allowed LT is just below approximately 98.0392%. The buffer affects collateral locking and LTV validation, but does not enter the health or recoverable-debt calculation.
 
-The buffer must be at least 10% (`0.1e27`) and strictly below LT, both at initialization and when changed. Credit capacity uses `min(LTV, LT - buffer)`, so increasing the buffer or lowering LT tightens the effective borrowing limit even if the stored LTV is higher. With LT capped at 100%, credit capacity is at most 90% of eligible collateral. Even at the maximum 10% liquidation bonus, a full write-off leaves approximately 90.91% of total collateral value as debt, preventing the write-off from immediately reopening borrowing capacity against the same collateral.
+The buffer must be at least 10% (`0.1e27`) and strictly below the market's LT, both at initialization and when changed. Each tranche's credit uses `min(LTV, LT - buffer)` at its asset's LT, so increasing the buffer or lowering an asset's LT tightens the effective borrowing limit even if the stored LTV is higher. With LT capped at 100%, credit capacity is at most 90% of eligible collateral. Even at the maximum 10% liquidation bonus, a full write-off leaves approximately 90.91% of total collateral value as debt, preventing the write-off from immediately reopening borrowing capacity against the same collateral.
 
 Write-offs do not permanently pause borrowing; later repayments or collateral changes may create available credit. A healthy state after a write-off does not mean the recognized loss has been covered or new reserves have arrived.
 
-Guardian procedure: when `LT × (1 + liquidationBonus) >= 1` (using fractional ratios), prioritize liquidation while the market is unhealthy, before writing off the remaining unrecoverable debt. Writing off first can make the residual healthy and block collateral recovery through liquidation. If liquidation is unavailable and the guardian proceeds with a write-off, it accepts that residual and the possibility of further write-offs as premiums accrue. The minimum buffer prevents immediate new borrowing against unchanged collateral; it does not enforce liquidation ordering or guarantee recovery of the remaining collateral.
+Guardian procedure: prefer liquidating while the market is unhealthy before writing off the remaining unrecoverable debt, so collateral is recovered first. A write-off leaves the residual unhealthy, so liquidation remains available afterward. The minimum buffer prevents immediate new borrowing against unchanged collateral.
 
 ## Development setup
 

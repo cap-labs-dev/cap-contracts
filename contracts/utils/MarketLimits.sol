@@ -21,4 +21,13 @@ library MarketLimits {
 
     /// @dev Maximum configured tranches per market, including empty, killed and zero-weight tranches.
     uint256 internal constant MAX_TRANCHES = 10;
+
+    /// @dev Maximum interest rate per year: 1000%, in ray decimals.
+    uint256 internal constant MAX_RATE = 10e27;
+
+    /// @dev Maximum market multiplier and term multiplier slope, in ray decimals.
+    uint256 internal constant MAX_MULTIPLIER = 10e27;
+
+    /// @dev Maximum fixed loan term.
+    uint256 internal constant MAX_TERM = 730 days;
 }

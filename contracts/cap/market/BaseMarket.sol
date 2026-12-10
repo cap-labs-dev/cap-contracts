@@ -54,9 +54,8 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         $.irm = IRegistry(_registry).irm();
         $.stablecoin = IRegistry(_registry).stablecoin();
         IInterestRateModel irm_ = IInterestRateModel($.irm);
-        $.liquidationThreshold = irm_.liquidationThreshold();
         $.buffer = irm_.buffer();
-        if ($.buffer < MarketLimits.MIN_BUFFER || $.buffer >= $.liquidationThreshold) revert InvalidBuffer();
+        if ($.buffer < MarketLimits.MIN_BUFFER || $.buffer >= MarketLimits.MAX_LT) revert InvalidBuffer();
         $.targetHealth = irm_.targetHealth();
     }
 
@@ -95,9 +94,9 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         if (debt > 0) {
             uint256 covered;
             for (uint256 i; i < remaining.length; ++i) {
-                covered += _cappedCapital(remaining[i].tranche);
+                covered += _backing(remaining[i].tranche);
             }
-            if (covered < _requiredBacking(debt)) revert Undercovered();
+            if (covered < debt) revert Undercovered();
         }
 
         ITranche(tranche).retire();
@@ -107,7 +106,7 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// @inheritdoc IBaseMarket
     function setLoanToValue(uint256 _loanToValue) external restricted nonReentrant {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
-        if (_loanToValue + $.buffer > $.liquidationThreshold) revert InvalidLoanToValue();
+        if (_loanToValue + $.buffer > liquidationThreshold()) revert InvalidLoanToValue();
         $.loanToValue = _loanToValue;
         emit SetLoanToValue(_loanToValue);
     }
@@ -115,22 +114,9 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// @inheritdoc IBaseMarket
     function setBuffer(uint256 _buffer) external restricted nonReentrant {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
-        // Raising the buffer may exceed the stored LTV's margin; creditLimit applies the
-        // tighter liquidationThreshold - buffer cap immediately, without changing the owner's stored LTV.
-        if (_buffer < MarketLimits.MIN_BUFFER || _buffer >= $.liquidationThreshold) revert InvalidBuffer();
+        if (_buffer < MarketLimits.MIN_BUFFER || _buffer >= liquidationThreshold()) revert InvalidBuffer();
         $.buffer = _buffer;
         emit SetBuffer(_buffer);
-    }
-
-    /// @inheritdoc IBaseMarket
-    function setLiquidationThreshold(uint256 _liquidationThreshold) external restricted nonReentrant {
-        BaseMarketStorage storage $ = _getBaseMarketStorage();
-        if (_liquidationThreshold > MarketLimits.MAX_LT) revert InvalidLiquidationThreshold();
-        // must stay above the buffer. May drop below loanToValue + buffer; {creditLimit} then caps
-        // credit at liquidationThreshold - buffer.
-        if (_liquidationThreshold <= $.buffer) revert InvalidLiquidationThreshold();
-        $.liquidationThreshold = _liquidationThreshold;
-        emit SetLiquidationThreshold(_liquidationThreshold);
     }
 
     /// @inheritdoc IBaseMarket
@@ -209,7 +195,17 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// @inheritdoc IBaseMarket
     function liquidationThreshold() public view returns (uint256 threshold) {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
-        threshold = $.liquidationThreshold;
+        uint256 capital;
+        uint256 minimum = type(uint256).max;
+        for (uint256 i; i < $.tranches.length; ++i) {
+            (uint256 trancheThreshold,) = _assetRisk($.tranches[i].tranche);
+            uint256 trancheCapital = ITranche($.tranches[i].tranche).totalCapital();
+            threshold += trancheThreshold * trancheCapital;
+            capital += trancheCapital;
+            if (trancheThreshold < minimum) minimum = trancheThreshold;
+        }
+        if (capital > 0) threshold /= capital;
+        else if ($.tranches.length > 0) threshold = minimum;
     }
 
     /// @inheritdoc IBaseMarket
@@ -246,9 +242,12 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     function totalDebt() public view virtual returns (uint256) { }
 
     /// @inheritdoc IBaseMarket
-    function debtLiquidationThreshold() public view returns (uint256) {
+    function debtLiquidationThreshold() public view returns (uint256 threshold) {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
-        return totalCapital().rayMul($.liquidationThreshold);
+        for (uint256 i; i < $.tranches.length; ++i) {
+            (uint256 trancheThreshold,) = _assetRisk($.tranches[i].tranche);
+            threshold += ITranche($.tranches[i].tranche).totalCapital().rayMul(trancheThreshold);
+        }
     }
 
     /// @inheritdoc IBaseMarket
@@ -267,29 +266,55 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
 
     /// @inheritdoc IBaseMarket
     function maxLiquidatable() public view returns (uint256 liquidatable) {
-        uint256 capital = totalCapital();
-        liquidatable = _maxLiquidatable(capital, totalDebt());
+        (liquidatable,,) = _maxLiquidatable(totalDebt());
     }
 
-    /// @dev Calculate the liquidation cap from an existing capital valuation and debt balance.
-    /// @param capital The total collateral value in USD (18 decimals)
+    /// @dev Walk the waterfall junior first, as {_liquidate} slashes, clearing each tranche at its
+    /// own threshold and bonus until the market reaches its target health or the capital runs out.
     /// @param debt The outstanding debt in stablecoin units (18 decimals)
     /// @return liquidatable The maximum debt that may be repaid
-    function _maxLiquidatable(uint256 capital, uint256 debt) private view returns (uint256 liquidatable) {
+    /// @return debtThreshold The debt capacity at the liquidation threshold, before liquidation
+    /// @return perDebts Each tranche's {_slashPerDebt}, in tranche order, for {_liquidate}
+    function _maxLiquidatable(uint256 debt)
+        private
+        view
+        returns (uint256 liquidatable, uint256 debtThreshold, uint256[] memory perDebts)
+    {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
-        uint256 debtThreshold = capital.rayMul($.liquidationThreshold);
-        if (debt > debtThreshold) {
-            uint256 slashPerDebt = _slashPerDebt();
-            uint256 perCleared = $.targetHealth - slashPerDebt.rayMul($.liquidationThreshold);
-            liquidatable = ($.targetHealth.rayMul(debt) - debtThreshold).rayDiv(perCleared);
-            uint256 cap = Math.min(debt, capital.rayDiv(slashPerDebt));
-            if (liquidatable > cap) liquidatable = cap;
+        uint256[] memory capitals = new uint256[]($.tranches.length);
+        uint256[] memory thresholds = new uint256[](capitals.length);
+        perDebts = new uint256[](capitals.length);
+        for (uint256 i; i < capitals.length; ++i) {
+            uint256 bonus;
+            (thresholds[i], bonus) = _assetRisk($.tranches[i].tranche);
+            perDebts[i] = _slashPerDebt(bonus);
+            capitals[i] = ITranche($.tranches[i].tranche).totalCapital();
+            debtThreshold += capitals[i].rayMul(thresholds[i]);
+        }
+        if (debt <= debtThreshold) return (0, debtThreshold, perDebts);
+
+        uint256 target = $.targetHealth;
+        uint256 threshold = debtThreshold;
+        for (uint256 i = capitals.length; i > 0;) {
+            i--;
+            uint256 targetDebt = target.rayMul(debt);
+            if (targetDebt <= threshold) break;
+            uint256 needed = (targetDebt - threshold).rayDiv(target - perDebts[i].rayMul(thresholds[i]));
+            uint256 available = Math.min(debt, capitals[i].rayDiv(perDebts[i]));
+            if (needed <= available) return (liquidatable + needed, debtThreshold, perDebts);
+            liquidatable += available;
+            debt -= available;
+            threshold -= capitals[i].rayMul(thresholds[i]);
         }
     }
 
     /// @inheritdoc IBaseMarket
     function recoverableDebt() public view returns (uint256 recoverable) {
-        recoverable = totalCapital().rayDiv(_slashPerDebt());
+        BaseMarketStorage storage $ = _getBaseMarketStorage();
+        for (uint256 i; i < $.tranches.length; ++i) {
+            (, uint256 bonus) = _assetRisk($.tranches[i].tranche);
+            recoverable += ITranche($.tranches[i].tranche).totalCapital().rayDiv(_slashPerDebt(bonus));
+        }
     }
 
     /// @inheritdoc IBaseMarket
@@ -312,12 +337,16 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         // a removed tranche backs nothing, so its exits must not wait on the listed tranches' feeds
         if (index == length) return 0;
 
-        value = _requiredBacking(debt);
         for (uint256 i = length - 1; i > index; --i) {
-            uint256 capital = _cappedCapital($.tranches[i].tranche);
-            if (capital >= value) return 0;
-            value -= capital;
+            uint256 backing = _backing($.tranches[i].tranche);
+            if (backing >= debt) return 0;
+            debt -= backing;
         }
+        (uint256 threshold,) = _assetRisk(tranche);
+        uint256 ratio = _creditRatio(threshold);
+        // a tranche whose asset backs no credit cannot cover the rest, so all of it stays
+        if (ratio == 0) return ITranche(tranche).totalCapital();
+        value = Math.mulDiv(debt, WadRayMath.RAY, ratio, Math.Rounding.Ceil);
     }
 
     /// @inheritdoc IBaseMarket
@@ -339,9 +368,10 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     function creditLimit() public view returns (uint256 limit) {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
         for (uint256 i; i < $.tranches.length; ++i) {
-            limit += ITranche($.tranches[i].tranche).capitalLimit();
+            (uint256 threshold,) = _assetRisk($.tranches[i].tranche);
+            limit += ITranche($.tranches[i].tranche).capitalLimit()
+                .rayMul(Math.min($.loanToValue, _creditRatio(threshold)));
         }
-        limit = limit.rayMul(Math.min($.loanToValue, $.liquidationThreshold - $.buffer));
     }
 
     /// @dev Mint credit-backed stablecoin to the recipient
@@ -361,22 +391,22 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         emit Repay(msg.sender, amount);
     }
 
-    /// @dev Collateral released per unit of debt repaid: `1 + liquidationBonus`, at par.
+    /// @dev Collateral released per unit of debt repaid from a tranche: `1 + liquidationBonus`, at par.
+    /// @param bonus The liquidation bonus of the tranche's asset, in ray decimals
     /// @return perDebt The collateral value released per unit of debt, in ray decimals
-    function _slashPerDebt() internal view returns (uint256 perDebt) {
-        BaseMarketStorage storage $ = _getBaseMarketStorage();
-        perDebt = 1e27 + IInterestRateModel($.irm).liquidationBonus();
+    function _slashPerDebt(uint256 bonus) private pure returns (uint256 perDebt) {
+        perDebt = 1e27 + bonus;
     }
 
     /// @dev Check health and size liquidation using the same capital valuation and debt balance.
-    /// @param capital The total collateral value in USD (18 decimals)
     /// @param debt The outstanding debt before liquidation in stablecoin units (18 decimals)
     /// @return liquidatable The maximum debt that may be repaid
-    function _checkLiquidation(uint256 capital, uint256 debt) internal view returns (uint256 liquidatable) {
-        BaseMarketStorage storage $ = _getBaseMarketStorage();
+    /// @return perDebts Each tranche's {_slashPerDebt}, in tranche order, for {_liquidate}
+    function _checkLiquidation(uint256 debt) internal view returns (uint256 liquidatable, uint256[] memory perDebts) {
         if (debt == 0) revert Healthy();
-        if (capital.rayMul($.liquidationThreshold) >= debt) revert Healthy();
-        liquidatable = _maxLiquidatable(capital, debt);
+        uint256 debtThreshold;
+        (liquidatable, debtThreshold, perDebts) = _maxLiquidatable(debt);
+        if (debtThreshold >= debt) revert Healthy();
     }
 
     /// @dev Repay debt and slash tranche collateral within the cap returned by {_checkLiquidation}.
@@ -384,9 +414,10 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// @param recipient The account receiving slashed collateral
     /// @param amount The debt the caller is offering to repay, in stablecoin units (18 decimals)
     /// @param liquidatable The maximum repayment returned by {_checkLiquidation}
+    /// @param perDebts The per-tranche slash rates returned by {_checkLiquidation}
     /// @return repaid The debt actually repaid, in stablecoin units (18 decimals)
     /// @return slashed The collateral value slashed, in USD (18 decimals)
-    function _liquidate(address recipient, uint256 amount, uint256 liquidatable)
+    function _liquidate(address recipient, uint256 amount, uint256 liquidatable, uint256[] memory perDebts)
         internal
         returns (uint256 repaid, uint256 slashed)
     {
@@ -396,17 +427,18 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
 
         _repay(repaid);
 
-        uint256 toSlash = repaid.rayMul(_slashPerDebt());
-
-        // Each slash reports only the value it delivered. Remainder — empty junior,
-        // or a request below that tranche's token unit — is offered to the next.
+        // Each slash reports only the value it delivered, at that tranche's bonus. Remainder — empty
+        // junior, or a request below that tranche's token unit — is offered to the next.
         // Dust left after the senior is uncollected; repayment already settled.
+        uint256 uncovered = repaid;
         for (uint256 i = $.tranches.length; i > 0;) {
             i--;
+            uint256 toSlash = uncovered.rayMul(perDebts[i]);
             uint256 slashedAmount = ITranche($.tranches[i].tranche).slash(toSlash, recipient);
             slashed += slashedAmount;
-            toSlash -= slashedAmount;
-            if (toSlash == 0) break;
+            uncovered =
+                slashedAmount == toSlash ? 0 : uncovered - Math.min(uncovered, slashedAmount.rayDiv(perDebts[i]));
+            if (uncovered == 0) break;
         }
 
         emit Liquidate(msg.sender, recipient, repaid, slashed);
@@ -432,13 +464,29 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// Fixed has nothing outstanding: term premium is charged when it is minted.
     function _beforeTrancheChange() internal virtual { }
 
-    /// @dev Capital the debt must stay backed by while tranches exit, rounded up so a later
-    /// token conversion cannot start from an understated USD requirement
-    /// @param debt The outstanding debt in stablecoin units (18 decimals)
-    /// @return backing The required capital in USD (18 decimals)
-    function _requiredBacking(uint256 debt) private view returns (uint256 backing) {
-        BaseMarketStorage storage $ = _getBaseMarketStorage();
-        backing = Math.mulDiv(debt, WadRayMath.RAY, $.liquidationThreshold - $.buffer, Math.Rounding.Ceil);
+    /// @dev A tranche's liquidation parameters, read live from the IRM by its asset
+    /// @param tranche The tranche to read
+    /// @return threshold The asset's liquidation threshold in ray decimals
+    /// @return bonus The asset's liquidation bonus in ray decimals
+    function _assetRisk(address tranche) private view returns (uint256 threshold, uint256 bonus) {
+        (threshold, bonus) = IInterestRateModel(_getBaseMarketStorage().irm).assetRisk(ITranche(tranche).asset());
+    }
+
+    /// @dev Credit per unit of capital at a liquidation threshold: `threshold - buffer`, or zero
+    /// @param threshold The liquidation threshold in ray decimals
+    /// @return ratio The credit ratio in ray decimals
+    function _creditRatio(uint256 threshold) private view returns (uint256 ratio) {
+        uint256 bufferValue = _getBaseMarketStorage().buffer;
+        if (threshold > bufferValue) ratio = threshold - bufferValue;
+    }
+
+    /// @dev Debt a tranche can back while tranches exit: its capped capital at its credit ratio,
+    /// rounded down so an exit cannot start from an overstated backing
+    /// @param tranche The tranche to value
+    /// @return backing The debt backed in stablecoin units (18 decimals)
+    function _backing(address tranche) private view returns (uint256 backing) {
+        (uint256 threshold,) = _assetRisk(tranche);
+        backing = Math.mulDiv(_cappedCapital(tranche), _creditRatio(threshold), WadRayMath.RAY);
     }
 
     /// @dev A tranche's capital up to its cap, as in {creditLimit}, so capital governance has not
