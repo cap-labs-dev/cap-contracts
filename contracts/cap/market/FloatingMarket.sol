@@ -82,7 +82,7 @@ contract FloatingMarket layout at erc7201("cap.storage.FloatingMarket") is IFloa
     function repay(uint256 amount) external nonReentrant returns (uint256 repaid) {
         _chargePremium();
         uint256 debt = totalDebt();
-        (scaledDebt, repaid) = _repayWithin(debt, _debtCheck(debt, amount));
+        (scaledDebt, repaid) = _repayWithin(debt, _debtCheck(_repayable(debt), amount));
         _repay(repaid);
     }
 
