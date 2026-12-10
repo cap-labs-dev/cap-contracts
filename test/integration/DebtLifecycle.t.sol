@@ -423,6 +423,12 @@ contract DebtLifecycleTest is CapDeployer {
 
         vm.expectRevert(IFixedMarket.InvalidTermLimits.selector);
         market.setTermLimits(7 days, 8 days);
+
+        vm.expectRevert(IFixedMarket.InvalidTermLimits.selector);
+        market.setTermLimits(730 days + 1, 1 days);
+
+        market.setTermLimits(730 days, 1 days);
+        assertEq(market.maximumTermLimit(), 730 days);
     }
 
     function test_createFixedMarket_withZeroMaximumTerm_reverts() public {

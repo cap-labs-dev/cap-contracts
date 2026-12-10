@@ -124,6 +124,29 @@ contract InterestRateModelTest is BaseTest {
         assertEq(point.maximumMarketMultiplier(), 1e27);
     }
 
+    function test_initialize_boundsTheMaximumMultiplierAndUnderwriterRate() public {
+        address impl = address(new InterestRateModel());
+
+        vm.expectRevert(IInterestRateModel.InvalidMultiplier.selector);
+        _deployProxy(impl, _initWithBand(1e27, 10e27 + 1));
+
+        vm.expectRevert(IInterestRateModel.InvalidRate.selector);
+        _deployProxy(impl, _initWithMaximumUnderwriterRate(10e27 + 1));
+
+        InterestRateModel edge = InterestRateModel(_deployProxy(impl, _initWithMaximumUnderwriterRate(10e27)));
+        assertEq(edge.maximumUnderwriterRate(), 10e27);
+        edge = InterestRateModel(_deployProxy(impl, _initWithBand(1e27, 10e27)));
+        assertEq(edge.maximumMarketMultiplier(), 10e27);
+    }
+
+    function _initWithMaximumUnderwriterRate(uint256 rate) internal view returns (bytes memory data) {
+        IInterestRateModel.Slopes memory slopes;
+        data = abi.encodeCall(
+            InterestRateModel.initialize,
+            (address(accessManager), address(stablecoin), 0.5e27, 2e27, rate, 1 hours, 0.1e27, 1.25e27, slopes)
+        );
+    }
+
     function _initWithBand(uint256 minimum, uint256 maximum) internal view returns (bytes memory data) {
         IInterestRateModel.Slopes memory slopes;
         data = abi.encodeCall(
@@ -350,6 +373,23 @@ contract InterestRateModelTest is BaseTest {
         assertEq(irm.termMultiplier(0.5e27), 1.25e27, "linear through the range");
         assertEq(irm.termMultiplier(1e27), 1e27, "one ray at the maximum term");
         assertEq(irm.termMultiplier(2e27), 1e27, "flat beyond the maximum term");
+    }
+
+    function test_setTermMultiplierSlope_aboveMaximum_reverts() public {
+        vm.expectRevert(IInterestRateModel.InvalidMultiplier.selector);
+        irm.setTermMultiplierSlope(10e27 + 1);
+
+        irm.setTermMultiplierSlope(10e27);
+        assertEq(irm.termMultiplierSlope(), 10e27);
+    }
+
+    function test_setLiquiditySlopes_aboveMaximumRate_reverts() public {
+        vm.expectRevert(IInterestRateModel.InvalidSlopes.selector);
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 1e27, slope0: 4e27, slope1: 5e27 + 1, kink: 0.8e27 }));
+
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 1e27, slope0: 4e27, slope1: 5e27, kink: 0.8e27 }));
+        (,, uint256 slope1,) = irm.liquiditySlopes();
+        assertEq(slope1, 5e27);
     }
 
     function test_termMultiplier_defaultsToOneRay() public view {
