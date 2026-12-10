@@ -60,6 +60,9 @@ contract Underwriter layout at erc7201("cap.storage.Underwriter") is IUnderwrite
     /// @dev Shares per remaining asset at which the pool is retired (1% of par at one asset per share).
     uint256 private constant KILL_RATIO = 100;
 
+    /// @dev Smallest first deposit, so seeding an empty tranche cannot leave the pool far below par
+    uint256 private constant MIN_FIRST_DEPOSIT = 1e5;
+
     /// @notice The most of harvested premium the curator fee may take, in ray decimals (50%)
     uint256 public constant MAX_CURATOR_FEE = 0.5e27;
 
@@ -469,7 +472,10 @@ contract Underwriter layout at erc7201("cap.storage.Underwriter") is IUnderwrite
     /// @param assets The number of assets deposited
     /// @param shares The number of shares to mint to the receiver
     function _deposit(address caller, address receiver, uint256 assets, uint256 shares) internal override {
-        if (totalSupply() == 0) _mint(DeadShares.HOLDER, DeadShares.SHARES);
+        if (totalSupply() == 0) {
+            if (assets < MIN_FIRST_DEPOSIT) revert FirstDepositTooSmall(assets, MIN_FIRST_DEPOSIT);
+            _mint(DeadShares.HOLDER, DeadShares.SHARES);
+        }
         super._deposit(caller, receiver, assets, shares);
         // Default allocation can recognize a loss after the entry-point limit check, and its kill
         // check ran before these shares existed. Allocation has marked the default, so its book is
