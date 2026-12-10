@@ -25,7 +25,7 @@ abstract contract ERC7540AsyncRedeem is IERC7540AsyncRedeem, ERC7540Operator, ER
     using SafeERC20 for IERC20;
     using EnumerableSet for EnumerableSet.UintSet;
 
-    /// @custom:storage-location cap.storage.ERC7540AsyncRedeem
+    /// @custom:storage-location erc7201:cap.storage.ERC7540AsyncRedeem
     // forge-lint: disable-next-item(pascal-case-struct)
     struct ERC7540AsyncRedeemStorage {
         uint256 requestId;
