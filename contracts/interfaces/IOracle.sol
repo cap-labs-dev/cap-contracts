@@ -5,7 +5,8 @@ pragma solidity 0.8.36;
 /// @author kexley, Cap Labs
 /// @notice Interface for the unified price and rate oracle
 /// @dev A chain of hops, each with a primary and optional secondary feed. Prices are in 18 decimals.
-/// Stale or unusable reads are zero; the caller decides whether that is an error.
+/// Stale or unusable reads are zero; the caller decides whether that is an error. An answer stamped more than a
+/// minute ahead of the block is unusable.
 interface IOracle {
     /// @notice Get the fixed-point scale every adapter answers in (18, matching cUSD)
     /// @return decimals The answer decimals
