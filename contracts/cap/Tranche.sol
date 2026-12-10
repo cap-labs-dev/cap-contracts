@@ -171,14 +171,21 @@ contract Tranche layout at erc7201("cap.storage.Tranche") is ITranche, PremiumVe
 
     /// @inheritdoc ITranche
     function unlockedSupply() public view override(ERC7540AsyncRedeem, ITranche) returns (uint256 unlocked) {
-        uint256 locked = IBaseMarket(market).lockedValue(address(this));
+        uint256 locked;
+        try IBaseMarket(market).lockedValue(address(this)) returns (uint256 value) {
+            locked = value;
+        } catch {
+            return 0;
+        }
         uint256 supply = totalSupply();
         if (locked == 0) return supply;
 
         // market accounts in USD; convert locked value back to collateral, rounding up
         // at both stages so a discarded fraction cannot be withdrawn. A zero lock never
         // consults the oracle, so a debt-free tranche can still exit after its feed dies.
-        uint256 lockedAssets = Math.mulDiv(locked, 10 ** decimals(), getPrice(), Math.Rounding.Ceil);
+        uint256 price = IOracle(oracle).price(asset());
+        if (price == 0) return 0;
+        uint256 lockedAssets = Math.mulDiv(locked, 10 ** decimals(), price, Math.Rounding.Ceil);
         // live shares alone must hold the lock: the dead shares' backing is unowned and stops
         // counting as capital once no live share remains (see {totalCapital})
         uint256 lockedShares = _quoteWithdraw(lockedAssets) + DeadShares.SHARES;
