@@ -174,9 +174,9 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 #### Unavailable collateral prices can block market operations
 
-- **Issue:** If a funded tranche's price is unavailable, market borrowing, liquidation, and exits that require that price can revert.
-- **Accepted:** These operations require valid prices and may stop until pricing is restored.
-- **Mitigation:** The oracle tries a secondary source when the primary fails. Tranches without live shares do not need price valuation, a market owner can remove a tranche whose feed has failed if the rest can back the debt, and debt-free tranche exits remain available.
+- **Issue:** If a funded tranche's price is unavailable, market borrowing, liquidation, and exits that require that price can revert. This includes a tranche with zero `maxCapital`: its collateral still counts towards health and sits in the liquidation waterfall, so it is still priced. Once the market is liquidatable, `removeTranche` cannot clear it either.
+- **Accepted:** These operations require valid prices and may stop until pricing is restored. Valuing such a tranche at zero would let liquidations pass it and slash more senior tranches first.
+- **Mitigation:** The oracle tries a secondary source when the primary fails, and governance can restore a price with `setSource`. Tranches without live shares do not need price valuation, a market owner can remove a tranche whose feed has failed if the rest can back the debt, and debt-free tranche exits remain available.
 
 ### Redemption queues
 
