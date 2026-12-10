@@ -212,10 +212,12 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         emit SetBuffer(_buffer);
     }
 
-    /// @dev Shared with {initialize}. Floor matches {IBaseMarket-setTargetHealth}.
+    /// @dev Shared with {initialize}. Bounds match {IBaseMarket-setTargetHealth}.
     /// @param _targetHealth The default target health in ray decimals
     function _setTargetHealth(uint256 _targetHealth) internal {
-        if (_targetHealth < MarketLimits.MIN_TARGET_HEALTH) revert InvalidTargetHealth();
+        if (_targetHealth < MarketLimits.MIN_TARGET_HEALTH || _targetHealth > MarketLimits.MAX_TARGET_HEALTH) {
+            revert InvalidTargetHealth();
+        }
         targetHealth = _targetHealth;
         emit SetTargetHealth(_targetHealth);
     }
