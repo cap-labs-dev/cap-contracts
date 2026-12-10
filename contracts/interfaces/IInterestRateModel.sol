@@ -20,7 +20,8 @@ interface IInterestRateModel {
     /// @notice The averaging period must sit inside the bounded window
     error InvalidAveragingPeriod();
 
-    /// @notice The asset's liquidation threshold is not above 10% or exceeds the maximum
+    /// @notice The asset's liquidation threshold is not above 10%, exceeds the maximum, or is not below
+    /// `1 / (1 + liquidationBonus)`
     error InvalidLiquidationThreshold();
 
     /// @notice The default buffer is below 10% or is not strictly below the maximum liquidation threshold
@@ -153,8 +154,10 @@ interface IInterestRateModel {
 
     /// @notice Set an asset's liquidation threshold and bonus
     /// @dev The threshold is above {MarketLimits-MIN_BUFFER} and at most {MarketLimits-MAX_LT}, the bonus at most
-    /// {MarketLimits-MAX_LIQUIDATION_BONUS}. Read live by every market holding the asset, so a change applies to
-    /// existing tranches. A tranche can only be created for a configured asset.
+    /// {MarketLimits-MAX_LIQUIDATION_BONUS}, and `liquidationThreshold * (1 + liquidationBonus)` strictly below one,
+    /// so a market is never healthy while holding debt its collateral cannot repay at the bonus. Read live by every
+    /// market holding the asset, so a change applies to existing tranches. A tranche can only be created for a
+    /// configured asset.
     /// @param asset The collateral asset
     /// @param liquidationThreshold The liquidation threshold in ray decimals
     /// @param liquidationBonus The liquidation bonus in ray decimals
