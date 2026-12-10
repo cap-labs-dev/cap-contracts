@@ -429,7 +429,9 @@ contract ERC7540AsyncRedeemTest is Test {
         vault.setUnlocked(300e18);
         vm.startPrank(alice);
         uint256 id = vault.requestRedeem(1_000e18, alice, alice);
-        vm.expectRevert();
+        vm.expectRevert(
+            abi.encodeWithSelector(ERC4626Upgradeable.ERC4626ExceededMaxWithdraw.selector, alice, 301e18, 300e18)
+        );
         vault.withdraw(id, 301e18, alice, alice);
         vm.stopPrank();
     }
