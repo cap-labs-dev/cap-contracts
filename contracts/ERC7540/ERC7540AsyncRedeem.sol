@@ -130,11 +130,11 @@ abstract contract ERC7540AsyncRedeem is IERC7540AsyncRedeem, ERC7540Operator, ER
         returns (uint256 shares)
     {
         _checkController(_controller, msg.sender);
-        shares = _quoteWithdraw(_assets);
         uint256 maxShares = claimableRedeemRequest(_requestId, _controller);
-        if (shares > maxShares) revert ERC4626ExceededMaxRedeem(_controller, shares, maxShares);
         uint256 maxAssets = convertToAssets(maxShares);
         if (_assets > maxAssets) revert ERC4626ExceededMaxWithdraw(_controller, _assets, maxAssets);
+        shares = _quoteWithdraw(_assets);
+        if (shares > maxShares) revert ERC4626ExceededMaxRedeem(_controller, shares, maxShares);
 
         _claim(_receiver, _controller, _assets, shares, _requestId);
     }
