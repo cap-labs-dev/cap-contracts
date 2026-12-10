@@ -186,6 +186,12 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 - **Accepted:** Requests record shares, not a fixed payout or permanently reserved assets. Value and availability are determined at claim time; requests cannot be cancelled.
 - **Mitigation:** Rewards earned before queueing remain claimable. Instant exits avoid waiting where liquidity permits. Integrators must handle changing availability and claim reverts.
 
+#### Redemption claims have no slippage bound
+
+- **Issue:** `redeem` and `withdraw` take no minimum assets out or maximum shares in. Payouts are priced when the request is claimed, so bad debt recognized between a request becoming claimable and its claim lowers the assets paid per share.
+- **Accepted:** ERC-7540 claims, like ERC-4626, carry no minimum or maximum and expect external callers to manage lower returns.
+- **Mitigation:** Callers that need a bound check the returned `assets` or `shares` in their own contract, or through an ERC-7540 operator contract, and revert when the outcome is not acceptable.
+
 #### Many redemption requests can make aggregate claims expensive
 
 - **Issue:** Aggregate claims collect and sort a controller's requests. Large request counts can make those calls too expensive to execute.
