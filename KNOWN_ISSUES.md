@@ -16,7 +16,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 - **Issue:** Reserve or credit losses may be observable before recognition changes redemption pricing. Earlier exits can leave more loss with remaining holders.
 - **Accepted:** Holders can exit between loss visibility and guardian action, limited to reserves on hand at redemption and the applicable withdrawal limits.
-- **Mitigation:** Prompt monitoring and private submission reduce some timing risk but cannot eliminate it. Credit-loss recognition must also respect liquidation ordering.
+- **Mitigation:** Prompt monitoring and private submission reduce some timing risk but cannot eliminate it. Credit-loss recognition must also respect liquidation ordering. When a borrower declares a default, the guardian marks the amount with `setDefaultedDebt`, which locks every tranche exit and new borrowing in that market, limits repayment to the rest of the debt, and lets that amount be liquidated while the market is healthy, until it has been liquidated or written off.
 
 #### Reserve recovery needs explicit bad-debt coverage
 

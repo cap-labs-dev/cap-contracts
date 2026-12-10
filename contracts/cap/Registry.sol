@@ -629,10 +629,11 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     }
 
     function _marketGuardianSelectors() private pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](3);
+        selectors = new bytes4[](4);
         selectors[0] = IBaseMarket.setBuffer.selector;
         selectors[1] = IFloatingMarket.writeOff.selector;
         selectors[2] = IFixedMarket.writeOff.selector;
+        selectors[3] = IBaseMarket.setDefaultedDebt.selector;
     }
 
     function _marketKeeperSelectors() private pure returns (bytes4[] memory selectors) {
