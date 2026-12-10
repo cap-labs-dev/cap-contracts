@@ -129,9 +129,9 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 #### Default allocation can reduce Underwriter exit liquidity
 
-- **Issue:** Withdrawing idle funds and depositing again allocates them to the default tranche, reducing immediate liquidity for remaining holders.
-- **Accepted:** Deposits auto-allocate; exits pay only from idle balances.
-- **Mitigation:** Curators can remove the default tranche or deallocate capital. Allocated or locked funds may delay exits.
+- **Issue:** Withdrawing idle funds and depositing again allocates them to the default tranche, reducing immediate liquidity for remaining holders. New deposits are likewise allocated rather than held to fill queued exits.
+- **Accepted:** Deposits auto-allocate; exits pay only from idle balances. Managing the pool's liquidity is the allocator's responsibility.
+- **Mitigation:** Curators can remove the default tranche, which holds new deposits idle to fill queued exits, or deallocate capital. Allocated or locked funds may delay exits.
 
 #### Tranche exits can raise market LTV above the configured loan-to-value
 
