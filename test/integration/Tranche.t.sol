@@ -358,7 +358,7 @@ contract TrancheTest is CapDeployer {
     /// without having to steer a market into liquidation first.
     function _marketSlash(ITranche tranche, uint256 value) internal returns (uint256 slashedValue) {
         vm.prank(tranche.market());
-        slashedValue = tranche.slash(value, stranger);
+        (slashedValue,) = tranche.slash(value, stranger);
     }
 
     /// @dev Collateral is priced at one, so a slash of `value` removes `value` assets.

@@ -71,13 +71,14 @@ interface ITranche is IPremiumVesting, IERC7540AsyncRedeem {
 
     /// @notice Slash assets worth `value`, capped by holdings
     /// @dev Caller must be this tranche's market. Returns the floored USD value of
-    /// tokens actually transferred. Holdings without live shares, or a request that
-    /// cannot produce a positive USD output, return 0 so the market can offer the
-    /// remainder to the next tranche.
+    /// tokens actually transferred. Only an exhausted tranche leaves the remainder to the
+    /// next; a rounding remainder below one token unit is not paid by any tranche. Holdings
+    /// without live shares count as exhausted and return 0.
     /// @param value The value to slash in USD (18 decimals)
     /// @param recipient The recipient of the slashed assets
     /// @return slashedValue The value slashed in USD (18 decimals)
-    function slash(uint256 value, address recipient) external returns (uint256 slashedValue);
+    /// @return exhausted True if the tranche had nothing left to cover the request
+    function slash(uint256 value, address recipient) external returns (uint256 slashedValue, bool exhausted);
 
     /// @notice Retire the tranche once its market has removed it
     /// @dev Caller must be this tranche's market. Latches {killed}, which closes deposits while

@@ -427,17 +427,16 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
 
         _repay(repaid);
 
-        // Each slash reports only the value it delivered, at that tranche's bonus. Remainder — empty
-        // junior, or a request below that tranche's token unit — is offered to the next.
-        // Dust left after the senior is uncollected; repayment already settled.
+        // Each slash reports only the value it delivered, at that tranche's bonus. Only an
+        // exhausted tranche offers its remainder to the next; a rounding remainder is uncollected.
         uint256 uncovered = repaid;
         for (uint256 i = $.tranches.length; i > 0;) {
             i--;
             uint256 toSlash = uncovered.rayMul(perDebts[i]);
-            uint256 slashedAmount = ITranche($.tranches[i].tranche).slash(toSlash, recipient);
+            (uint256 slashedAmount, bool exhausted) = ITranche($.tranches[i].tranche).slash(toSlash, recipient);
             slashed += slashedAmount;
-            uncovered =
-                slashedAmount == toSlash ? 0 : uncovered - Math.min(uncovered, slashedAmount.rayDiv(perDebts[i]));
+            if (!exhausted || slashedAmount == toSlash) break;
+            uncovered -= Math.min(uncovered, slashedAmount.rayDiv(perDebts[i]));
             if (uncovered == 0) break;
         }
 
