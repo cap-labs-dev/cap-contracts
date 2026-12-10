@@ -191,9 +191,7 @@ abstract contract CapDeployer is BaseTest {
                         capConfig.defaultMinimumMarketMultiplier,
                         capConfig.defaultMaximumMarketMultiplier,
                         capConfig.defaultMaximumUnderwriterRate,
-                        capConfig.defaultLiquidationBonus,
                         capConfig.defaultAveragingPeriod,
-                        capConfig.defaultLiquidationThreshold,
                         capConfig.defaultBuffer,
                         capConfig.defaultTargetHealth
                     )
@@ -410,7 +408,7 @@ abstract contract CapDeployer is BaseTest {
     function _applyMarketDefaults(FloatingMarket market) internal {
         market.setLoanToValue(capConfig.defaultLoanToValue);
         market.setBuffer(capConfig.defaultBuffer);
-        market.setLiquidationThreshold(capConfig.defaultLiquidationThreshold);
+        _setLiquidationThreshold(address(market), capConfig.defaultLiquidationThreshold);
         market.setMarketMultiplier(capConfig.defaultMultiplier);
         market.setTargetHealth(capConfig.defaultTargetHealth);
         _setMaxCapital(market, capConfig.defaultMaxCapital);
@@ -437,7 +435,8 @@ abstract contract CapDeployer is BaseTest {
     /// @dev Size `tranche`'s {ITranche-maxCapital} so the market's {IBaseMarket-creditLimit}
     /// from it equals `limit` once it has the capital. Empty siblings stay at zero.
     function _setBorrowableOn(IBaseMarket market, address tranche, uint256 limit) internal {
-        uint256 bufferedLt = market.liquidationThreshold() - market.buffer();
+        (uint256 threshold,) = irm.assetRisk(ITranche(tranche).asset());
+        uint256 bufferedLt = threshold - market.buffer();
         uint256 ltvBound = market.loanToValue() < bufferedLt ? market.loanToValue() : bufferedLt;
         uint256 cap = ltvBound == 0 ? 0 : (limit * 1e27 + ltvBound - 1) / ltvBound;
         _setMaxCapitalOn(market, tranche, cap);
@@ -517,7 +516,34 @@ abstract contract CapDeployer is BaseTest {
         feed.setAnswer(int256(scaled));
         feed.setUpdatedAt(block.timestamp);
 
-        if (oracle.sources(asset).length == 0) _setStaleness(asset, FEED_STALENESS);
+        if (oracle.sources(asset).length == 0) {
+            _setStaleness(asset, FEED_STALENESS);
+            (uint256 threshold,) = irm.assetRisk(asset);
+            if (threshold == 0) {
+                irm.setAssetRisk(asset, capConfig.defaultLiquidationThreshold, capConfig.defaultLiquidationBonus);
+            }
+        }
+    }
+
+    /// @dev Set the liquidation threshold of every asset `market`'s tranches hold, keeping each bonus
+    function _setLiquidationThreshold(address market, uint256 threshold) internal {
+        IBaseMarket.Tranche[] memory ts = IBaseMarket(market).tranches();
+        for (uint256 i; i < ts.length; ++i) {
+            address asset = ITranche(ts[i].tranche).asset();
+            (, uint256 bonus) = irm.assetRisk(asset);
+            irm.setAssetRisk(asset, threshold, bonus);
+        }
+    }
+
+    /// @dev Set the default collateral's liquidation bonus, keeping its threshold
+    function _setLiquidationBonus(uint256 bonus) internal {
+        _setLiquidationBonus(address(collateral), bonus);
+    }
+
+    /// @dev Set an asset's liquidation bonus, keeping its threshold
+    function _setLiquidationBonus(address asset, uint256 bonus) internal {
+        (uint256 threshold,) = irm.assetRisk(asset);
+        irm.setAssetRisk(asset, threshold, bonus);
     }
 
     /// @dev Narrow an asset's staleness window, keeping the feed it already points at

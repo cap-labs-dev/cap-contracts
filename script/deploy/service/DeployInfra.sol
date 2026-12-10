@@ -59,7 +59,7 @@ contract DeployInfra is CreateXUtils {
             implementations.irm,
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (infra.accessManager, stablecoinAddr, 1e27, 2e27, 1e27, 0.02e27, 1 hours, 0.8e27, 0.1e27, 1.25e27)
+                (infra.accessManager, stablecoinAddr, 1e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27)
             )
         );
 
@@ -121,7 +121,7 @@ contract DeployInfra is CreateXUtils {
             implementations.irm,
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (infra.accessManager, existingStablecoin, 1e27, 2e27, 1e27, 0.02e27, 1 hours, 0.8e27, 0.1e27, 1.25e27)
+                (infra.accessManager, existingStablecoin, 1e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27)
             )
         );
         require(infra.irm == irmAddr, "irm addr");

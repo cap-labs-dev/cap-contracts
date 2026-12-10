@@ -429,6 +429,8 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     ) internal returns (address tranche) {
         if (_asset == stablecoin) revert StablecoinCollateral();
         if (IOracle(oracle).price(_asset) == 0) revert IOracle.PriceError(_asset);
+        (uint256 threshold,) = IInterestRateModel(irm).assetRisk(_asset);
+        if (threshold == 0) revert UnconfiguredAsset();
 
         string memory trancheName = string.concat(_name, " Tranche ", Strings.toString(index));
         string memory trancheSymbol = string.concat("TR", Strings.toString(index));
@@ -592,14 +594,13 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     }
 
     function _irmGovernorSelectors() private pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](6);
         selectors[0] = IInterestRateModel.setLiquiditySlopes.selector;
         selectors[1] = IInterestRateModel.setTermMultiplierSlope.selector;
-        selectors[2] = IInterestRateModel.setLiquidationBonus.selector;
+        selectors[2] = IInterestRateModel.setAssetRisk.selector;
         selectors[3] = IInterestRateModel.setAveragingPeriod.selector;
-        selectors[4] = IInterestRateModel.setLiquidationThreshold.selector;
-        selectors[5] = IInterestRateModel.setBuffer.selector;
-        selectors[6] = IInterestRateModel.setTargetHealth.selector;
+        selectors[4] = IInterestRateModel.setBuffer.selector;
+        selectors[5] = IInterestRateModel.setTargetHealth.selector;
     }
 
     function _oracleGovernorSelectors() private pure returns (bytes4[] memory selectors) {
@@ -628,11 +629,10 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     }
 
     function _marketGuardianSelectors() private pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](3);
         selectors[0] = IBaseMarket.setBuffer.selector;
-        selectors[1] = IBaseMarket.setLiquidationThreshold.selector;
-        selectors[2] = IFloatingMarket.writeOff.selector;
-        selectors[3] = IFixedMarket.writeOff.selector;
+        selectors[1] = IFloatingMarket.writeOff.selector;
+        selectors[2] = IFixedMarket.writeOff.selector;
     }
 
     function _marketKeeperSelectors() private pure returns (bytes4[] memory selectors) {

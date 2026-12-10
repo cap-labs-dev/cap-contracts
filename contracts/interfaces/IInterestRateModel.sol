@@ -20,10 +20,10 @@ interface IInterestRateModel {
     /// @notice The averaging period must sit inside the bounded window
     error InvalidAveragingPeriod();
 
-    /// @notice The default liquidation threshold is invalid
+    /// @notice The asset's liquidation threshold is not above 10% or exceeds the maximum
     error InvalidLiquidationThreshold();
 
-    /// @notice The default buffer is below 10% or is not strictly below the liquidation threshold
+    /// @notice The default buffer is below 10% or is not strictly below the maximum liquidation threshold
     error InvalidBuffer();
 
     /// @notice The default target health is below the minimum
@@ -37,6 +37,14 @@ interface IInterestRateModel {
         uint256 ratePerYear;
         uint256 index;
         uint256 lastUpdate;
+    }
+
+    /// @notice Liquidation parameters for a collateral asset
+    /// @param liquidationThreshold The share of the asset's value that backs debt before liquidation, in ray decimals
+    /// @param liquidationBonus The collateral released above par per unit of debt liquidated, in ray decimals
+    struct AssetRisk {
+        uint256 liquidationThreshold;
+        uint256 liquidationBonus;
     }
 
     /// @notice Linear slopes with a kink point
@@ -91,17 +99,15 @@ interface IInterestRateModel {
     /// @param slope The new term multiplier slope in ray decimals
     event SetTermMultiplierSlope(uint256 slope);
 
-    /// @notice Emitted when the liquidation bonus is set
+    /// @notice Emitted when an asset's liquidation parameters are set
+    /// @param asset The collateral asset
+    /// @param liquidationThreshold The new liquidation threshold in ray decimals
     /// @param liquidationBonus The new liquidation bonus in ray decimals
-    event SetLiquidationBonus(uint256 liquidationBonus);
+    event SetAssetRisk(address indexed asset, uint256 liquidationThreshold, uint256 liquidationBonus);
 
     /// @notice Emitted when the averaging period is set
     /// @param averagingPeriod The new averaging period in seconds
     event SetAveragingPeriod(uint256 averagingPeriod);
-
-    /// @notice Emitted when the default liquidation threshold is set
-    /// @param liquidationThreshold The new default liquidation threshold in ray decimals
-    event SetLiquidationThreshold(uint256 liquidationThreshold);
 
     /// @notice Emitted when the default liquidation buffer is set
     /// @param buffer The new default liquidation buffer in ray decimals
@@ -119,10 +125,8 @@ interface IInterestRateModel {
     /// Markets read this band in {IBaseMarket-setMarketMultiplier}; an unset market reads as one ray.
     /// @param maximumMarketMultiplier The maximum market multiplier in ray decimals, at or above one ray
     /// @param maximumUnderwriterRate The maximum underwriter rate per year in ray decimals
-    /// @param liquidationBonus The liquidation bonus in ray decimals
     /// @param averagingPeriod The averaging period in seconds, inside the bounded window
-    /// @param liquidationThreshold The default liquidation threshold for new markets in ray decimals (at most one ray, above buffer)
-    /// @param buffer The default liquidation buffer for new markets in ray decimals (at least 0.1e27, strictly below liquidationThreshold)
+    /// @param buffer The default liquidation buffer for new markets in ray decimals (at least 0.1e27, below one ray)
     /// @param targetHealth The default target health for new markets in ray decimals (min 1.25e27)
     function initialize(
         address authority,
@@ -130,9 +134,7 @@ interface IInterestRateModel {
         uint256 minimumMarketMultiplier,
         uint256 maximumMarketMultiplier,
         uint256 maximumUnderwriterRate,
-        uint256 liquidationBonus,
         uint256 averagingPeriod,
-        uint256 liquidationThreshold,
         uint256 buffer,
         uint256 targetHealth
     ) external;
@@ -149,23 +151,22 @@ interface IInterestRateModel {
     /// @param slope The excess over one ray at zero term, in ray decimals. Zero makes the multiplier flat.
     function setTermMultiplierSlope(uint256 slope) external;
 
-    /// @notice Set the liquidation bonus
-    /// @dev At most {MarketLimits-MAX_LIQUIDATION_BONUS}. Read live by every market.
+    /// @notice Set an asset's liquidation threshold and bonus
+    /// @dev The threshold is above {MarketLimits-MIN_BUFFER} and at most {MarketLimits-MAX_LT}, the bonus at most
+    /// {MarketLimits-MAX_LIQUIDATION_BONUS}. Read live by every market holding the asset, so a change applies to
+    /// existing tranches. A tranche can only be created for a configured asset.
+    /// @param asset The collateral asset
+    /// @param liquidationThreshold The liquidation threshold in ray decimals
     /// @param liquidationBonus The liquidation bonus in ray decimals
-    function setLiquidationBonus(uint256 liquidationBonus) external;
+    function setAssetRisk(address asset, uint256 liquidationThreshold, uint256 liquidationBonus) external;
 
     /// @notice Set the period the stablecoin supplies are averaged over
     /// @dev Bounded at both ends. Settles the running interval under the old window first.
     /// @param averagingPeriod The averaging period in seconds, inside the bounded window
     function setAveragingPeriod(uint256 averagingPeriod) external;
 
-    /// @notice Set the default liquidation threshold copied onto new markets
-    /// @dev At most one ray and strictly above {buffer}.
-    /// @param liquidationThreshold The default liquidation threshold in ray decimals
-    function setLiquidationThreshold(uint256 liquidationThreshold) external;
-
     /// @notice Set the default liquidation buffer copied onto new markets
-    /// @dev Must be at least 0.1e27 and strictly below {liquidationThreshold}.
+    /// @dev Must be at least 0.1e27 and strictly below one ray.
     /// @param buffer The default liquidation buffer in ray decimals
     function setBuffer(uint256 buffer) external;
 
@@ -211,13 +212,12 @@ interface IInterestRateModel {
     /// @return The maximum underwriter rate in ray decimals
     function maximumUnderwriterRate() external view returns (uint256);
 
-    /// @notice Get the fixed liquidation bonus in ray decimals
-    /// @return The liquidation bonus in ray decimals
-    function liquidationBonus() external view returns (uint256);
-
-    /// @notice Get the default liquidation threshold for new markets in ray decimals
-    /// @return The default liquidation threshold in ray decimals
-    function liquidationThreshold() external view returns (uint256);
+    /// @notice Get an asset's liquidation parameters
+    /// @dev Both zero for an unconfigured asset.
+    /// @param asset The collateral asset
+    /// @return liquidationThreshold The liquidation threshold in ray decimals
+    /// @return liquidationBonus The liquidation bonus in ray decimals
+    function assetRisk(address asset) external view returns (uint256 liquidationThreshold, uint256 liquidationBonus);
 
     /// @notice Get the default liquidation buffer for new markets in ray decimals
     /// @return The default liquidation buffer in ray decimals

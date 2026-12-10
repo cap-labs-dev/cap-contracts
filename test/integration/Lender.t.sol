@@ -30,7 +30,8 @@ contract MarketTest is CapDeployer {
             _uniformAssets(2), capConfig.defaultTrancheWeights, "defaults", _operatorRoleOf(defaultMarketOwner)
         );
         FloatingMarket created = FloatingMarket(marketAddr);
-        assertEq(created.liquidationThreshold(), irm.liquidationThreshold());
+        (uint256 threshold,) = irm.assetRisk(address(collateral));
+        assertEq(created.liquidationThreshold(), threshold);
         assertEq(created.buffer(), irm.buffer());
         assertEq(created.targetHealth(), irm.targetHealth());
         assertEq(created.loanToValue(), 0);
@@ -205,10 +206,11 @@ contract MarketTest is CapDeployer {
         market.setLoanToValue(0.75e27);
     }
 
-    function test_setBuffer_and_setLiquidationThreshold_success() public {
+    function test_setBuffer_and_assetThreshold_success() public {
         market = _market();
         market.setBuffer(0.2e27);
-        market.setLiquidationThreshold(0.85e27);
+        _setLiquidationThreshold(address(market), 0.85e27);
+        assertEq(market.liquidationThreshold(), 0.85e27);
     }
 
     function test_setMultiplier_invalid_reverts() public {

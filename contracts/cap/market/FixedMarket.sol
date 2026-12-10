@@ -161,8 +161,8 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
         }
         uint256 requested = _debtCheck(owed, amount);
         // one health check for the whole call, so it can reach target health across loans
-        uint256 liquidatable = _checkLiquidation(totalCapital(), totalDebt());
-        (repaid, valueSlashed) = _liquidate(recipient, requested, liquidatable);
+        (uint256 liquidatable, uint256[] memory perDebts) = _checkLiquidation(totalDebt());
+        (repaid, valueSlashed) = _liquidate(recipient, requested, liquidatable, perDebts);
         _totalDebt -= repaid;
         _spreadLiquidation(ids, recipient, repaid, valueSlashed);
     }
