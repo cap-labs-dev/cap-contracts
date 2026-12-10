@@ -5,6 +5,7 @@ import { InterestRateModel } from "../../contracts/cap/InterestRateModel.sol";
 import { Registry } from "../../contracts/cap/Registry.sol";
 import { Stablecoin } from "../../contracts/cap/Stablecoin.sol";
 import { Wrapper } from "../../contracts/cap/Wrapper.sol";
+import { FeeReceiverV1Upgrade } from "../../contracts/migration/FeeReceiverV1Upgrade.sol";
 import { IFeeReceiverV1 } from "../../contracts/migration/IFeeReceiverV1.sol";
 import { ILenderV1 } from "../../contracts/migration/ILenderV1.sol";
 import { IVaultV1 } from "../../contracts/migration/IVaultV1.sol";
@@ -34,11 +35,6 @@ interface IVaultV1Supplies {
     function totalSupplies(address asset) external view returns (uint256 supplied);
 }
 
-/// @dev The v1 FeeReceiver setter the runbook uses to send fee proceeds to the migrator
-interface IFeeReceiverV1Admin {
-    function setStakedCapToken(address stakedCapToken) external;
-}
-
 /// @dev The v1 stcUSD vesting surface the rehearsal settles before upgrading
 interface IStakedCapV1Vesting {
     function notify() external;
@@ -62,6 +58,8 @@ abstract contract MigrationBase is Test, DeployImplems, DeployInfra, MigrateInfr
         0x360894a13ba1a3210667c828492db98dca3e2076cc3735a920a3ca505d382bbc;
     // keccak256(abi.encode(uint256(keccak256("cap.storage.Access")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant V1_ACCESS_STORAGE = 0xb413d65cb88f23816c329284a0d3eb15a99df7963ab7402ade4c5da22bff6b00;
+    bytes32 private constant V1_FEE_RECEIVER_STORAGE =
+        0x22a89b069b09957a754cd7ed12b4d4d4fefa3dc957ead0f6120654eb51bf3900;
     bytes32 internal constant MIGRATION_SALT = keccak256("migration-fork");
     /// @dev Cap on the executor's top-up; the gap was about 392 USDC at block 26,285,413
     uint256 internal constant MAX_TOP_UP = 10_000e6;
@@ -245,12 +243,18 @@ abstract contract MigrationBase is Test, DeployImplems, DeployInfra, MigrateInfr
         }
     }
 
-    /// @dev Runbook step 1: fee proceeds collect in the migrator rather than vesting into stcUSD
+    /// @dev Runbook step 1: upgrade the live FeeReceiver to add the getter, then point its fee
+    /// proceeds at the migrator rather than stcUSD
     function _redirectV1Fees(address to) internal {
-        _authorizeV1(IFeeReceiverV1Admin.setStakedCapToken.selector, FEE_RECEIVER, address(this));
-        IFeeReceiverV1Admin(FEE_RECEIVER).setStakedCapToken(to);
-        // stands in for the getter the runbook's FeeReceiver upgrade adds
-        vm.mockCall(FEE_RECEIVER, abi.encodeCall(IFeeReceiverV1.stakedCapToken, ()), abi.encode(to));
+        bytes32 capToken = vm.load(FEE_RECEIVER, V1_FEE_RECEIVER_STORAGE);
+        address implementation = address(new FeeReceiverV1Upgrade());
+        _authorizeV1(bytes4(0), FEE_RECEIVER, address(this));
+        UUPSUpgradeable(FEE_RECEIVER).upgradeToAndCall(implementation, "");
+        assertEq(vm.load(FEE_RECEIVER, V1_FEE_RECEIVER_STORAGE), capToken, "v1 storage kept");
+
+        _authorizeV1(IFeeReceiverV1.setStakedCapToken.selector, FEE_RECEIVER, address(this));
+        IFeeReceiverV1(FEE_RECEIVER).setStakedCapToken(to);
+        assertEq(IFeeReceiverV1(FEE_RECEIVER).stakedCapToken(), to, "the upgraded getter reads v1 storage");
     }
 
     /// @dev Grant `account` a v1 permission, as the v1 admin would
