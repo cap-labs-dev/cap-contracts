@@ -92,7 +92,11 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         // the multiplier band has no setter, and an unset market reads as one ray, so the band must
         // contain one ray. That also rules out an inverted band, which would leave every
         // {IBaseMarket-setMarketMultiplier} permanently unsatisfiable with no way to repair it
-        if (_minimumMarketMultiplier > 1e27 || _maximumMarketMultiplier < 1e27) revert InvalidMultiplier();
+        if (
+            _minimumMarketMultiplier > 1e27 || _maximumMarketMultiplier < 1e27
+                || _maximumMarketMultiplier > MarketLimits.MAX_MULTIPLIER
+        ) revert InvalidMultiplier();
+        if (_maximumUnderwriterRate > MarketLimits.MAX_RATE) revert InvalidRate();
         stablecoin = _stablecoin;
         minimumMarketMultiplier = _minimumMarketMultiplier;
         maximumMarketMultiplier = _maximumMarketMultiplier;
@@ -156,6 +160,7 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
 
     /// @inheritdoc IInterestRateModel
     function setTermMultiplierSlope(uint256 _slope) external restricted {
+        if (_slope > MarketLimits.MAX_MULTIPLIER) revert InvalidMultiplier();
         termMultiplierSlope = _slope;
         emit SetTermMultiplierSlope(_slope);
     }
@@ -234,10 +239,12 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         emit SetAveragingPeriod(_averagingPeriod);
     }
 
-    /// @dev Shared with {initialize}. The kink must not exceed one ray.
+    /// @dev Shared with {initialize}. The kink must not exceed one ray, nor the maximum rate 10e27.
     /// @param _slopes The rate curve in ray decimals
     function _setLiquiditySlopes(Slopes memory _slopes) internal {
-        if (_slopes.kink > 1e27) revert InvalidSlopes();
+        if (_slopes.kink > 1e27 || _slopes.base + _slopes.slope0 + _slopes.slope1 > MarketLimits.MAX_RATE) {
+            revert InvalidSlopes();
+        }
         liquiditySlopes = _slopes;
         emit SetLiquiditySlopes(_slopes);
     }
