@@ -128,7 +128,7 @@ interface IInterestRateModel {
     /// @param maximumUnderwriterRate The maximum underwriter rate per year in ray decimals, at most 10e27
     /// @param averagingPeriod The averaging period in seconds, inside the bounded window
     /// @param buffer The default liquidation buffer for new markets in ray decimals (at least 0.1e27, below one ray)
-    /// @param targetHealth The default target health for new markets in ray decimals (min 1.25e27)
+    /// @param targetHealth The default target health for new markets in ray decimals (1.25e27 to 2e27)
     /// @param liquiditySlopes The liquidity rate curve in ray decimals, bounded as in {setLiquiditySlopes}
     function initialize(
         address authority,
@@ -178,6 +178,7 @@ interface IInterestRateModel {
     function setBuffer(uint256 buffer) external;
 
     /// @notice Set the default target health copied onto new markets
+    /// @dev Bounded as {IBaseMarket-setTargetHealth}.
     /// @param targetHealth The default target health in ray decimals
     function setTargetHealth(uint256 targetHealth) external;
 

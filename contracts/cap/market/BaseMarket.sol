@@ -122,7 +122,9 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// @inheritdoc IBaseMarket
     function setTargetHealth(uint256 _targetHealth) external restricted nonReentrant {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
-        if (_targetHealth < MarketLimits.MIN_TARGET_HEALTH) revert InvalidTargetHealth();
+        if (_targetHealth < MarketLimits.MIN_TARGET_HEALTH || _targetHealth > MarketLimits.MAX_TARGET_HEALTH) {
+            revert InvalidTargetHealth();
+        }
         $.targetHealth = _targetHealth;
         emit SetTargetHealth(_targetHealth);
     }

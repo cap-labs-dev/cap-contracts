@@ -169,6 +169,7 @@ interface IBaseMarket {
     function setBuffer(uint256 buffer) external;
 
     /// @notice Set the target health
+    /// @dev Bounded to [1.25e27, 2e27].
     /// @param targetHealth The new target health in ray decimals
     function setTargetHealth(uint256 targetHealth) external;
 
