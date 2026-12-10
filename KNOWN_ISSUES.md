@@ -59,7 +59,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 - **Issue:** Repayment after expiry does not add overdue interest. A borrower can repay before an extension and avoid charges for the overdue interval.
 - **Accepted:** Overdue premiums are charged when the loan is extended, not automatically at expiry or repayment.
-- **Mitigation:** Keepers should extend overdue loans once the grace period permits. The contracts do not guarantee that extension happens before repayment.
+- **Mitigation:** Keepers should extend overdue loans once the grace period permits. Grace is capped at 7 days and cannot exceed the minimum term, so a borrower can avoid at most that much overdue interest and never more than the term they paid for. The contracts do not guarantee that extension happens before repayment.
 
 #### Overdue rolls price arrears into the term multiplier
 

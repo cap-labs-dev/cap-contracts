@@ -53,8 +53,9 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
         uint256 _grace
     ) external initializer {
         __BaseMarket_init(_authority, _registry, _name);
-        _setTermLimits(_maximumTermLimit, _minimumTermLimit);
+        if (_grace > MarketLimits.MAX_GRACE) revert InvalidGrace();
         grace = _grace;
+        _setTermLimits(_maximumTermLimit, _minimumTermLimit);
     }
 
     /// @inheritdoc IFixedMarket
@@ -388,13 +389,14 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
     }
 
     /// @dev Store term limits. The maximum must be non-zero because rates divide by it;
-    /// the minimum must not exceed it or every term is invalid.
+    /// the minimum must not exceed it or every term is invalid, and must cover {grace}.
     /// @param _maximumTermLimit The maximum term of a loan
     /// @param _minimumTermLimit The minimum term of a loan
     function _setTermLimits(uint256 _maximumTermLimit, uint256 _minimumTermLimit) internal {
         if (
             _maximumTermLimit == 0 || _maximumTermLimit > MarketLimits.MAX_TERM || _minimumTermLimit > _maximumTermLimit
         ) revert InvalidTermLimits();
+        if (_minimumTermLimit < grace) revert InvalidTermLimits();
         maximumTermLimit = _maximumTermLimit;
         minimumTermLimit = _minimumTermLimit;
         emit SetTermLimits(_maximumTermLimit, _minimumTermLimit);
