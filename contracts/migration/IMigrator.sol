@@ -5,8 +5,8 @@ pragma solidity 0.8.36;
 /// @author kexley, Cap Labs
 /// @notice Interface for the one-shot migration of the live cUSD and stcUSD proxies onto v2
 /// @dev Runbook, in order:
-/// 1. At least one `lockDuration` ahead, upgrade the v1 FeeReceiver to an implementation with a
-/// public `stakedCapToken` getter, then point its `setStakedCapToken` at the migrator so fee
+/// 1. At least one `lockDuration` ahead, upgrade the v1 FeeReceiver to {FeeReceiverV1Upgrade}, which
+/// adds a public `stakedCapToken` getter, then point its `setStakedCapToken` at the migrator so fee
 /// proceeds stop vesting into stcUSD and collect there. It answers the {lastNotify} and
 /// {lockDuration} calls `distribute` makes, which a plain wallet cannot.
 /// 2. Complete the v1 unwind: loans repaid, reserve divested and its interest realized, everything
