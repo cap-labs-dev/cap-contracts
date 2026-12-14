@@ -16,6 +16,9 @@ library MarketLimits {
     /// @dev Minimum target health after liquidation, in ray decimals.
     uint256 internal constant MIN_TARGET_HEALTH = 1.25e27;
 
+    /// @dev Maximum target health after liquidation, in ray decimals.
+    uint256 internal constant MAX_TARGET_HEALTH = 2e27;
+
     /// @dev Maximum collateral bonus per unit of debt liquidated: 10%, in ray decimals.
     uint256 internal constant MAX_LIQUIDATION_BONUS = 0.1e27;
 

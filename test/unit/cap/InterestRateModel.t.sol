@@ -70,6 +70,10 @@ contract InterestRateModelTest is BaseTest {
         assertEq(irm.buffer(), 0.1e27);
         vm.expectRevert(IInterestRateModel.InvalidTargetHealth.selector);
         irm.setTargetHealth(1.24e27);
+        vm.expectRevert(IInterestRateModel.InvalidTargetHealth.selector);
+        irm.setTargetHealth(2e27 + 1);
+        irm.setTargetHealth(2e27);
+        assertEq(irm.targetHealth(), 2e27);
     }
 
     function test_initialize_rejectsBufferBelowTenPercent() public {

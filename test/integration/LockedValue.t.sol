@@ -199,6 +199,10 @@ contract LockedValueTest is CapDeployer {
         vm.expectRevert(IBaseMarket.InvalidTargetHealth.selector);
         market.setTargetHealth(1.24e27);
 
+        vm.expectRevert(IBaseMarket.InvalidTargetHealth.selector);
+        market.setTargetHealth(2e27 + 1);
+
+        market.setTargetHealth(2e27);
         market.setTargetHealth(1.25e27);
         market.setTargetHealth(1.5e27);
         assertEq(market.targetHealth(), 1.5e27);
