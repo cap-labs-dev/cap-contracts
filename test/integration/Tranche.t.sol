@@ -310,10 +310,37 @@ contract TrancheTest is CapDeployer {
 
         vm.expectRevert(ITranche.InvalidPrice.selector);
         tranche1.totalCapital();
-        vm.expectRevert(ITranche.InvalidPrice.selector);
-        tranche1.unlockedSupply();
-        vm.expectRevert(ITranche.InvalidPrice.selector);
-        tranche0.unlockedSupply();
+        assertEq(tranche1.unlockedSupply(), 0, "its own lock cannot be priced");
+        assertEq(tranche0.unlockedSupply(), 0, "the junior's capital cannot be priced");
+    }
+
+    /// @dev ERC-4626 and ERC-7540 views must not revert. During an outage they fail closed:
+    /// nothing is claimable or instantly redeemable, and the whole request reads as pending.
+    /// The claim itself then stops at the max check rather than at the price.
+    function test_redemptionViewsFailClosedWithoutAPrice() public {
+        _fundTranche(address(tranche0), supplier, 100e18);
+        _fundTranche(address(tranche1), stranger, 100e18);
+        uint256 held = 100e18 - DEAD_SHARES;
+
+        vm.prank(defaultBorrower);
+        market.borrow(defaultBorrower, 50e18);
+
+        vm.prank(stranger);
+        uint256 id = tranche1.requestRedeem(held / 2, stranger, stranger);
+
+        oracle.setSource(address(collateral), new IOracle.Sources[](0));
+
+        assertEq(tranche1.maxRedeem(stranger), 0);
+        assertEq(tranche1.maxWithdraw(stranger), 0);
+        assertEq(tranche1.claimableRedeemRequest(id, stranger), 0);
+        assertEq(tranche1.pendingRedeemRequest(id, stranger), held / 2, "all of it pending");
+        assertEq(tranche1.maxInstantRedeem(stranger), 0);
+        assertEq(tranche1.maxInstantWithdraw(stranger), 0);
+        assertEq(tranche0.maxInstantRedeem(supplier), 0);
+
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(ERC4626Upgradeable.ERC4626ExceededMaxRedeem.selector, stranger, 1, 0));
+        tranche1.redeem(id, 1, stranger, stranger);
     }
 
     /// @dev {_earnsPremium} used to ask {ITranche-totalCapital}, so a retired feed reverted

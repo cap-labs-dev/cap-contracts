@@ -158,9 +158,10 @@ interface ITranche is IPremiumVesting, IERC7540AsyncRedeem {
 
     /// @notice Get the shares available for redemption excluding market-locked assets
     /// @dev A zero lock does not consult the oracle. A positive lock prices locked
-    /// value and may revert {InvalidPrice}, and live shares alone must hold it: the dead
-    /// shares are excluded, as their backing is not counted once no live share remains. {pendingRedeemRequest} and
-    /// {claimableRedeemRequest} read this, which is the documented EIP-7540 deviation.
+    /// value, and live shares alone must hold it: the dead shares are excluded, as their backing
+    /// is not counted once no live share remains. The lock walks the juniors' prices. If one, or
+    /// this tranche's own price, cannot be read the lock is unknown, so this fails closed: nothing
+    /// unlocks (zero), and the redemption views report that instead of reverting.
     /// @return unlocked The shares not locked by the market
     function unlockedSupply() external view returns (uint256 unlocked);
 
