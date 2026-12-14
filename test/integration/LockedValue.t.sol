@@ -4,6 +4,7 @@ pragma solidity 0.8.36;
 import { Tranche } from "../../contracts/cap/Tranche.sol";
 import { FloatingMarket } from "../../contracts/cap/market/FloatingMarket.sol";
 import { IBaseMarket } from "../../contracts/interfaces/IBaseMarket.sol";
+import { IInterestRateModel } from "../../contracts/interfaces/IInterestRateModel.sol";
 import { IOracle } from "../../contracts/interfaces/IOracle.sol";
 import { ITranche } from "../../contracts/interfaces/ITranche.sol";
 import { CapDeployer } from "../shared/CapDeployer.sol";
@@ -164,21 +165,22 @@ contract LockedValueTest is CapDeployer {
         market.setBuffer(0.79e27); // still valid
     }
 
-    function test_liquidationThreshold_cannotBeDroppedToOrBelowBuffer() public {
+    function test_assetThreshold_isBoundedAndMayDropBelowLoanToValue() public {
         (FloatingMarket market,,) = _marketAtPrice(1e18);
         assertEq(market.buffer(), 0.1e27, "fixture buffer");
+        uint256 bonus = capConfig.defaultLiquidationBonus;
 
-        vm.expectRevert(IBaseMarket.InvalidLiquidationThreshold.selector);
-        market.setLiquidationThreshold(1e27 + 1);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(address(collateral), 1e27 + 1, bonus);
 
-        vm.expectRevert(IBaseMarket.InvalidLiquidationThreshold.selector);
-        market.setLiquidationThreshold(0.1e27);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(address(collateral), 0.1e27, bonus);
 
-        vm.expectRevert(IBaseMarket.InvalidLiquidationThreshold.selector);
-        market.setLiquidationThreshold(0.05e27);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(address(collateral), 0.05e27, bonus);
 
         // dropping the threshold below loanToValue is still allowed; that just makes the market unhealthy
-        market.setLiquidationThreshold(0.2e27);
+        _setLiquidationThreshold(address(market), 0.2e27);
         assertLt(
             market.liquidationThreshold(),
             market.loanToValue(),
@@ -201,7 +203,7 @@ contract LockedValueTest is CapDeployer {
         market.setTargetHealth(1.5e27);
         assertEq(market.targetHealth(), 1.5e27);
 
-        market.setLiquidationThreshold(1e27);
+        _setLiquidationThreshold(address(market), 1e27);
         assertLt(
             market.liquidationThreshold(),
             market.targetHealth(),

@@ -28,18 +28,7 @@ contract InterestRateModelTest is BaseTest {
                 address(impl),
                 abi.encodeCall(
                     InterestRateModel.initialize,
-                    (
-                        address(accessManager),
-                        address(stablecoin),
-                        0.5e27,
-                        2e27,
-                        1e27,
-                        0.02e27,
-                        1 hours,
-                        0.8e27,
-                        0.1e27,
-                        1.25e27
-                    )
+                    (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27, 1.25e27)
                 )
             )
         );
@@ -64,23 +53,16 @@ contract InterestRateModelTest is BaseTest {
     }
 
     function test_setRiskDefaults_updatesAndBounds() public {
-        assertEq(irm.liquidationThreshold(), 0.8e27);
         assertEq(irm.buffer(), 0.1e27);
         assertEq(irm.targetHealth(), 1.25e27);
 
-        irm.setLiquidationThreshold(0.9e27);
         irm.setBuffer(0.2e27);
         irm.setTargetHealth(1.5e27);
-        assertEq(irm.liquidationThreshold(), 0.9e27);
         assertEq(irm.buffer(), 0.2e27);
         assertEq(irm.targetHealth(), 1.5e27);
 
-        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
-        irm.setLiquidationThreshold(1e27 + 1);
-        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
-        irm.setLiquidationThreshold(0.2e27);
         vm.expectRevert(IInterestRateModel.InvalidBuffer.selector);
-        irm.setBuffer(0.9e27);
+        irm.setBuffer(1e27);
         vm.expectRevert(IInterestRateModel.InvalidBuffer.selector);
         irm.setBuffer(0.1e27 - 1);
         irm.setBuffer(0.1e27);
@@ -96,18 +78,7 @@ contract InterestRateModelTest is BaseTest {
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    0.5e27,
-                    2e27,
-                    1e27,
-                    0.02e27,
-                    1 hours,
-                    0.8e27,
-                    0.1e27 - 1,
-                    1.25e27
-                )
+                (address(accessManager), address(stablecoin), 0.5e27, 2e27, 1e27, 1 hours, 0.1e27 - 1, 1.25e27)
             )
         );
     }
@@ -130,31 +101,33 @@ contract InterestRateModelTest is BaseTest {
     function _initWithBand(uint256 minimum, uint256 maximum) internal view returns (bytes memory data) {
         data = abi.encodeCall(
             InterestRateModel.initialize,
-            (
-                address(accessManager),
-                address(stablecoin),
-                minimum,
-                maximum,
-                1e27,
-                0.02e27,
-                1 hours,
-                0.8e27,
-                0.1e27,
-                1.25e27
-            )
+            (address(accessManager), address(stablecoin), minimum, maximum, 1e27, 1 hours, 0.1e27, 1.25e27)
         );
     }
 
-    function test_setLiquidationBonus_updatesAndBounds() public {
-        irm.setLiquidationBonus(0.05e27);
-        assertEq(irm.liquidationBonus(), 0.05e27);
+    function test_setAssetRisk_updatesAndBounds() public {
+        address asset = makeAddr("asset");
+        (uint256 threshold, uint256 bonus) = irm.assetRisk(asset);
+        assertEq(threshold, 0, "unconfigured threshold");
+        assertEq(bonus, 0, "unconfigured bonus");
 
+        vm.expectEmit(address(irm));
+        emit IInterestRateModel.SetAssetRisk(asset, 0.8e27, 0.05e27);
+        irm.setAssetRisk(asset, 0.8e27, 0.05e27);
+        (threshold, bonus) = irm.assetRisk(asset);
+        assertEq(threshold, 0.8e27);
+        assertEq(bonus, 0.05e27);
+
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 1e27 + 1, 0.05e27);
+        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
+        irm.setAssetRisk(asset, 0.1e27, 0.05e27);
         vm.expectRevert(IInterestRateModel.InvalidLiquidationBonus.selector);
-        irm.setLiquidationBonus(0.1e27 + 1);
+        irm.setAssetRisk(asset, 0.8e27, 0.1e27 + 1);
 
         vm.prank(stranger);
         vm.expectRevert();
-        irm.setLiquidationBonus(0.01e27);
+        irm.setAssetRisk(asset, 0.8e27, 0.01e27);
     }
 
     function test_initialLiquidityIndexIsRay() public view {

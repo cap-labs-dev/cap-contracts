@@ -379,7 +379,7 @@ contract ProtocolHandler is CapDeployer {
 
     function risk(uint256 raw, bool fixed_) external counted {
         IBaseMarket market = fixed_ ? IBaseMarket(address(fixedMarket)) : IBaseMarket(address(floating));
-        market.setLiquidationThreshold(bound(raw, 20, 95) * 1e25);
+        _setLiquidationThreshold(address(market), bound(raw, 20, 95) * 1e25);
         _success();
     }
 
@@ -814,15 +814,17 @@ contract ProtocolHandler is CapDeployer {
 
     function _referenceCredit(IBaseMarket market) internal view returns (uint256) {
         IBaseMarket.Tranche[] memory tranches = market.tranches();
-        uint256 capital;
+        uint256 credit;
         for (uint256 i; i < tranches.length; ++i) {
             Tranche t = Tranche(tranches[i].tranche);
             uint256 activeShares = t.totalSupply() - t.redemptionQueue();
             uint256 activeAssets = activeShares * (t.totalAssets() + 1) / (t.totalSupply() + 1);
             uint256 value = activeAssets * oracle.price(t.asset()) / (10 ** t.decimals());
-            capital += _min(value, t.maxCapital());
+            (uint256 threshold,) = irm.assetRisk(t.asset());
+            uint256 ratio = threshold > market.buffer() ? threshold - market.buffer() : 0;
+            credit += (_min(value, t.maxCapital()) * _min(market.loanToValue(), ratio) + RAY / 2) / RAY;
         }
-        return (capital * _min(market.loanToValue(), market.liquidationThreshold() - market.buffer()) + RAY / 2) / RAY;
+        return credit;
     }
 
     function _checkCeil(uint256 assets, uint256 shares, uint256 numerator, uint256 denominator) internal pure {

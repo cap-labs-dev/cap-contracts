@@ -47,10 +47,7 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
     mapping(address market => RateData data) public underwriterData;
 
     /// @inheritdoc IInterestRateModel
-    uint256 public liquidationBonus;
-
-    /// @inheritdoc IInterestRateModel
-    uint256 public liquidationThreshold;
+    mapping(address asset => AssetRisk risk) public assetRisk;
 
     /// @inheritdoc IInterestRateModel
     uint256 public buffer;
@@ -86,9 +83,7 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         uint256 _minimumMarketMultiplier,
         uint256 _maximumMarketMultiplier,
         uint256 _maximumUnderwriterRate,
-        uint256 _liquidationBonus,
         uint256 _averagingPeriod,
-        uint256 _liquidationThreshold,
         uint256 _buffer,
         uint256 _targetHealth
     ) external initializer {
@@ -107,9 +102,7 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         // nothing to observe yet. Start the clock so the first accrual credits the interval from
         // deployment rather than from the epoch
         utilizationAverage.lastUpdate = block.timestamp;
-        _setLiquidationBonus(_liquidationBonus);
         _setAveragingPeriod(_averagingPeriod);
-        _setLiquidationThreshold(_liquidationThreshold);
         _setBuffer(_buffer);
         _setTargetHealth(_targetHealth);
     }
@@ -190,21 +183,14 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
     }
 
     /// @inheritdoc IInterestRateModel
-    function setLiquidationBonus(uint256 _liquidationBonus) external restricted {
-        _setLiquidationBonus(_liquidationBonus);
-    }
-
-    /// @dev Shared with {initialize}. Same bounds as the setter.
-    /// @param _liquidationBonus The liquidation bonus in ray decimals
-    function _setLiquidationBonus(uint256 _liquidationBonus) internal {
+    function setAssetRisk(address asset, uint256 _liquidationThreshold, uint256 _liquidationBonus) external restricted {
+        if (_liquidationThreshold <= MarketLimits.MIN_BUFFER || _liquidationThreshold > MarketLimits.MAX_LT) {
+            revert InvalidLiquidationThreshold();
+        }
         if (_liquidationBonus > MarketLimits.MAX_LIQUIDATION_BONUS) revert InvalidLiquidationBonus();
-        liquidationBonus = _liquidationBonus;
-        emit SetLiquidationBonus(_liquidationBonus);
-    }
-
-    /// @inheritdoc IInterestRateModel
-    function setLiquidationThreshold(uint256 _liquidationThreshold) external restricted {
-        _setLiquidationThreshold(_liquidationThreshold);
+        assetRisk[asset] =
+            AssetRisk({ liquidationThreshold: _liquidationThreshold, liquidationBonus: _liquidationBonus });
+        emit SetAssetRisk(asset, _liquidationThreshold, _liquidationBonus);
     }
 
     /// @inheritdoc IInterestRateModel
@@ -217,20 +203,10 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         _setTargetHealth(_targetHealth);
     }
 
-    /// @dev Shared with {initialize}. Same bounds as the setter.
-    /// @param _liquidationThreshold The default liquidation threshold in ray decimals
-    function _setLiquidationThreshold(uint256 _liquidationThreshold) internal {
-        if (_liquidationThreshold > MarketLimits.MAX_LT || _liquidationThreshold <= buffer) {
-            revert InvalidLiquidationThreshold();
-        }
-        liquidationThreshold = _liquidationThreshold;
-        emit SetLiquidationThreshold(_liquidationThreshold);
-    }
-
-    /// @dev Shared with {initialize}. Must be at least 10% and strictly below the liquidation threshold.
+    /// @dev Shared with {initialize}. Must be at least 10% and strictly below the maximum liquidation threshold.
     /// @param _buffer The default liquidation buffer in ray decimals
     function _setBuffer(uint256 _buffer) internal {
-        if (_buffer < MarketLimits.MIN_BUFFER || _buffer >= liquidationThreshold) revert InvalidBuffer();
+        if (_buffer < MarketLimits.MIN_BUFFER || _buffer >= MarketLimits.MAX_LT) revert InvalidBuffer();
         buffer = _buffer;
         emit SetBuffer(_buffer);
     }

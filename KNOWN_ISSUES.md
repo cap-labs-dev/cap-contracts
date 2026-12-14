@@ -135,10 +135,10 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 #### Tranche exits can raise market LTV above the configured loan-to-value
 
-- **Issue:** `lockedValue()` sizes the capital tranches must keep as `debt / (LT - buffer)`, not by `loanToValue`. When `loanToValue` is below `LT - buffer`, senior exits can raise the market's debt-to-capital ratio up to `LT - buffer` and leave `totalDebt` above `creditLimit()`.
-- **Accepted:** `loanToValue` limits new borrowing only. The exit lock follows the guardian-controlled `LT - buffer`, which keeps debt at least the buffer below the liquidation threshold.
+- **Issue:** `lockedValue()` sizes the capital tranches must keep at each asset's `LT - buffer`, not by `loanToValue`. When `loanToValue` is below `LT - buffer`, senior exits can raise the market's debt-to-capital ratio up to `LT - buffer` and leave `totalDebt` above `creditLimit()`.
+- **Accepted:** `loanToValue` limits new borrowing only. The exit lock follows the governor's asset LT and the guardian's buffer, which keeps debt at least the buffer below the liquidation threshold.
 - **Rationale:** Locking against the market owner's `loanToValue` would let the owner lock tranche capital, including queued redemptions, by lowering it. A `loanToValue` of zero, used to stop new borrowing, would also make the lock divide by zero and block every tranche exit.
-- **Mitigation:** Debt above `creditLimit()` stops further borrowing until capital returns or debt is repaid. The guardian can raise the buffer or lower LT to hold more capital behind the debt.
+- **Mitigation:** Debt above `creditLimit()` stops further borrowing until capital returns or debt is repaid. The guardian can raise the buffer, or the governor lower an asset's LT, to hold more capital behind the debt.
 
 #### Seeding an empty tranche costs the Underwriter pool
 
@@ -153,12 +153,12 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 - **Accepted:** The guardian can write off unrecoverable debt even if the residual becomes unliquidatable.
 - **Mitigation:** The 10-percentage-point minimum buffer prevents immediate renewed borrowing against unchanged collateral after a full floating write-off. Guardians should liquidate before writing off when the residual would become healthy; the buffer does not enforce that ordering.
 
-#### Raising the liquidation bonus can make existing debt unrecoverable
+#### Raising an asset's liquidation bonus can make existing debt unrecoverable
 
-- **Issue:** Every market reads the global liquidation bonus live, and recoverable debt is `capital / (1 + liquidationBonus)`. Raising the bonus lowers recoverable debt in every market at once. Where debt has grown past the credit limit through accrual, arrears, or a fall in collateral value, part of it can become unrecoverable. If `LT × (1 + liquidationBonus) > 1` (using fractional ratios), that part can still be healthy and therefore not liquidatable.
+- **Issue:** Every market reads each asset's liquidation bonus live, and recoverable debt is the sum of each tranche's `capital / (1 + liquidationBonus)`. Raising an asset's bonus lowers recoverable debt in every market holding it at once. Where debt has grown past the credit limit through accrual, arrears, or a fall in collateral value, part of it can become unrecoverable. If `LT × (1 + liquidationBonus) > 1` (using fractional ratios), that part can still be healthy and therefore not liquidatable.
 - **Accepted:** Governance can change the bonus up to `MAX_LIQUIDATION_BONUS` at any time. The setter does not check market state.
 - **Rationale:** Debt within the credit limit stays recoverable at any allowed bonus: credit is at most `LT - buffer`, at most 90% of collateral, while at a 10% bonus recoverable debt is about 90.91% of collateral. Blocking increases while a market is distressed would also prevent raising liquidator incentives when they are most needed.
-- **Mitigation:** Before raising the bonus, governance should review markets whose debt exceeds their credit limit. An execution delay can be applied to `setLiquidationBonus` through AccessManager role configuration. A higher bonus does not write off debt; write-offs remain a separate guardian action.
+- **Mitigation:** Before raising the bonus, governance should review markets whose debt exceeds their credit limit. An execution delay can be applied to `setAssetRisk` through AccessManager role configuration. A higher bonus does not write off debt; write-offs remain a separate guardian action.
 
 #### Liquidation rounding can reduce collateral payouts
 

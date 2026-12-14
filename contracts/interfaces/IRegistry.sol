@@ -38,6 +38,10 @@ interface IRegistry {
     /// so a cUSD collateral balance would be indistinguishable from premium.
     error StablecoinCollateral();
 
+    /// @notice The asset has no liquidation parameters in the interest rate model
+    /// @dev Set them with {IInterestRateModel-setAssetRisk} before creating a tranche for it.
+    error UnconfiguredAsset();
+
     /// @notice A protocol fee rate exceeds {MAX_FEE_RATE}
     error InvalidFeeRate();
 
@@ -148,6 +152,7 @@ interface IRegistry {
     /// Borrow, borrowMore and extend start on a closed role the owner administers, so they
     /// cannot sit at ADMIN until {setBorrowerRole}.
     /// Tranches use the default premium vesting period of 12 hours.
+    /// Reverts {UnconfiguredAsset} if an asset has no {IInterestRateModel-assetRisk}.
     /// @param assets The asset of each tranche, index 0 is most senior
     /// @param weights The tranche weights in ray decimals, index 0 is most senior
     /// @param name The market name

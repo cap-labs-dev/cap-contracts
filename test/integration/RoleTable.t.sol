@@ -86,7 +86,6 @@ contract RoleTableTest is CapDeployer {
 
         // the guardian tightens risk and recognises losses
         _expectRole(market, IBaseMarket.setBuffer.selector, CapRoles.GUARDIAN, "setBuffer");
-        _expectRole(market, IBaseMarket.setLiquidationThreshold.selector, CapRoles.GUARDIAN, "setLiquidationThreshold");
         _expectRole(market, IFloatingMarket.writeOff.selector, CapRoles.GUARDIAN, "writeOff");
 
         _expectRole(market, IFloatingMarket.liquidate.selector, CapRoles.LIQUIDATOR, "liquidate");
@@ -575,15 +574,7 @@ contract RoleTableTest is CapDeployer {
         // Registry and asserted alongside the market table
         _expectRole(address(irm), IInterestRateModel.setLiquiditySlopes.selector, CapRoles.GOVERNOR, "slopes");
         _expectRole(address(irm), IInterestRateModel.setTermMultiplierSlope.selector, CapRoles.GOVERNOR, "term slope");
-        _expectRole(
-            address(irm), IInterestRateModel.setLiquidationBonus.selector, CapRoles.GOVERNOR, "liquidation bonus"
-        );
-        _expectRole(
-            address(irm),
-            IInterestRateModel.setLiquidationThreshold.selector,
-            CapRoles.GOVERNOR,
-            "default liquidation threshold"
-        );
+        _expectRole(address(irm), IInterestRateModel.setAssetRisk.selector, CapRoles.GOVERNOR, "asset risk");
         _expectRole(address(irm), IInterestRateModel.setBuffer.selector, CapRoles.GOVERNOR, "default buffer");
         _expectRole(
             address(irm), IInterestRateModel.setTargetHealth.selector, CapRoles.GOVERNOR, "default target health"

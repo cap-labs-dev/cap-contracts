@@ -67,6 +67,8 @@ contract StackTest is MigrationBase {
         });
         vm.prank(governor);
         Oracle(infra.oracle).setSource(address(weth), hops);
+        vm.prank(governor);
+        InterestRateModel(infra.irm).setAssetRisk(address(weth), 0.8e27, 0.02e27);
 
         IAccessManager manager = IAccessManager(infra.accessManager);
         manager.grantRole(CapRoles.WHITELISTED, address(this), 0);
