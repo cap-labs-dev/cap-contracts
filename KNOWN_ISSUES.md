@@ -163,7 +163,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 #### Liquidation rounding can reduce collateral payouts
 
 - **Issue:** Collateral payouts round down to token units, so a liquidator can receive less than the intended repayment-plus-bonus value.
-- **Accepted:** Any residual value left after the liquidation waterfall is not refunded or deducted from the liquidator's cUSD repayment.
+- **Accepted:** Any residual value left after the liquidation waterfall is not refunded or deducted from the liquidator's cUSD repayment. A rounding remainder is not passed to the next tranche, so the liquidator rather than a senior tranche absorbs it, at less than one token unit per liquidation.
 - **Mitigation:** Liquidators must account for collateral token precision when sizing repayments, especially small ones.
 
 #### Liquidation has no minimum output

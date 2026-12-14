@@ -80,21 +80,22 @@ contract Tranche layout at erc7201("cap.storage.Tranche") is ITranche, PremiumVe
     }
 
     /// @inheritdoc ITranche
-    function slash(uint256 value, address recipient) external returns (uint256 slashedValue) {
+    function slash(uint256 value, address recipient) external returns (uint256 slashedValue, bool exhausted) {
         if (msg.sender != market) revert InvalidMarket();
         uint256 total = totalAssets();
         // nothing anyone owns to deliver, and a price would only add a failure mode; see
         // {totalCapital} for why the supply can sit at or below the dead shares
-        if (total == 0 || totalSupply() <= DeadShares.SHARES) return 0;
+        if (total == 0 || totalSupply() <= DeadShares.SHARES) return (0, true);
 
         uint256 price = getPrice();
         uint256 unit = 10 ** decimals();
         uint256 assets = Math.mulDiv(value, unit, price);
-        if (assets > total) assets = total;
+        exhausted = assets >= total;
+        if (exhausted) assets = total;
         // report what the tokens are worth, never the request. A floor-to-zero
-        // conversion transfers nothing so the waterfall can try the next tranche.
+        // conversion transfers nothing.
         slashedValue = Math.mulDiv(assets, price, unit);
-        if (slashedValue == 0) return 0;
+        if (slashedValue == 0) return (0, exhausted);
 
         _checkKilled(total - assets);
 
