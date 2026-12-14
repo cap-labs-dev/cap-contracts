@@ -188,6 +188,7 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
             revert InvalidLiquidationThreshold();
         }
         if (_liquidationBonus > MarketLimits.MAX_LIQUIDATION_BONUS) revert InvalidLiquidationBonus();
+        if (_liquidationThreshold.rayMul(1e27 + _liquidationBonus) >= 1e27) revert InvalidLiquidationThreshold();
         assetRisk[asset] =
             AssetRisk({ liquidationThreshold: _liquidationThreshold, liquidationBonus: _liquidationBonus });
         emit SetAssetRisk(asset, _liquidationThreshold, _liquidationBonus);

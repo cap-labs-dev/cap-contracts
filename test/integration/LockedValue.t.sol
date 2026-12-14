@@ -203,7 +203,7 @@ contract LockedValueTest is CapDeployer {
         market.setTargetHealth(1.5e27);
         assertEq(market.targetHealth(), 1.5e27);
 
-        _setLiquidationThreshold(address(market), 1e27);
+        _setLiquidationThreshold(address(market), 0.98e27);
         assertLt(
             market.liquidationThreshold(),
             market.targetHealth(),
