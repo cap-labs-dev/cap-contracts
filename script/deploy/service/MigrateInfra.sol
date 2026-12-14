@@ -40,7 +40,7 @@ contract MigrateInfra {
                 underlying: users.stablecoinUnderlying,
                 irm: infra.irm,
                 reserveVault: users.reserveVault,
-                vestingPeriod: Registry(implementations.registry).DEFAULT_VESTING_PERIOD()
+                vestingPeriod: Registry(implementations.registry).DEFAULT_STABLECOIN_VESTING_PERIOD()
             })
         );
     }

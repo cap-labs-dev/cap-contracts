@@ -34,8 +34,11 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     using EnumerableSet for EnumerableSet.AddressSet;
     using EnumerableSet for EnumerableSet.UintSet;
 
-    /// @notice Deployment default for floating tranches, cUSD, and underwriters, in seconds.
+    /// @notice Deployment default for floating tranches and underwriters, in seconds.
     uint256 public constant DEFAULT_VESTING_PERIOD = 12 hours;
+
+    /// @notice Deployment default for cUSD, in seconds.
+    uint256 public constant DEFAULT_STABLECOIN_VESTING_PERIOD = 7 days;
 
     /// @notice The most of either premium leg the protocol fee may take, in ray decimals (50%)
     uint256 public constant MAX_FEE_RATE = 0.5e27;

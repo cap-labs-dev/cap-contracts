@@ -105,7 +105,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 - **Issue:** Newly borrowed cUSD can earn a share of the loan's upfront liquidity premium.
 - **Accepted:** Borrowed tokens remain eligible for rewards. Holding them has an opportunity cost, but the resulting rebate can still be substantial.
-- **Mitigation:** Premiums are shared across all opted-in cUSD holders, limiting the borrower's rebate to its proportional share. Other holders dilute that share, although it can remain large if the borrower dominates opted-in supply. Longer vesting spreads the rebate over time; the deployment default is 12 hours.
+- **Mitigation:** Premiums are shared across all opted-in cUSD holders, limiting the borrower's rebate to its proportional share. Other holders dilute that share, although it can remain large if the borrower dominates opted-in supply. Longer vesting spreads the rebate over time; the cUSD deployment default is 7 days.
 
 #### Premium rounding and capped claims can leave rewards unpaid
 
