@@ -92,7 +92,7 @@ interface IFixedMarket is IBaseMarket {
     /// @param authority The access manager address
     /// @param registry The registry providing shared market configuration
     /// @param name The name of the market
-    /// @param maximumTermLimit The maximum term of a loan, must be non-zero
+    /// @param maximumTermLimit The maximum term of a loan, must be non-zero and at most 730 days
     /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum
     /// @param grace The grace period after expiry for admin extensions
     function initialize(
