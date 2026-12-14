@@ -183,17 +183,17 @@ contract UnderwriterRegressionTest is CapDeployer {
     }
 
     function test_onePercentIsOpenAndOneAssetLessRetiresPool() public {
-        _fundUnderwriter(address(pool), incumbent, 10_000);
-        pool.allocate(address(tranche), 10_000);
-        // The pool holds 10,000 of 11,001 tranche shares; 110 assets quote to 100.
-        _slash(tranche.totalAssets() - 110);
+        _fundUnderwriter(address(pool), incumbent, 100_000);
+        pool.allocate(address(tranche), 100_000);
+        // The pool holds 100,000 of 101,001 tranche shares; 1,010 assets quote to 1,000.
+        _slash(tranche.totalAssets() - 1_010);
         pool.report(address(tranche));
-        assertEq(pool.totalAssets(), 100);
+        assertEq(pool.totalAssets(), 1_000);
         assertFalse(pool.killed());
         assertEq(pool.maxDeposit(entrant), type(uint256).max);
         _slash(1);
         pool.report(address(tranche));
-        assertEq(pool.totalAssets(), 99);
+        assertEq(pool.totalAssets(), 999);
         assertTrue(pool.killed());
         _assertDepositsClosed();
     }
@@ -262,20 +262,23 @@ contract UnderwriterRegressionTest is CapDeployer {
         assertTrue(pool.killed());
     }
 
-    function test_allocationThatRetiresPoolRollsBackTheIncomingDeposit() public {
+    /// @dev A tiny first deposit into an empty default tranche left the pool next to its retirement
+    /// threshold. The minimum keeps the tranche's seed to at most 1% of par.
+    function test_firstDepositBelowTheMinimumReverts() public {
         address fresh = market.tranches()[1].tranche;
         pool.addTranche(fresh);
         _admitDepositor(fresh, address(pool));
         pool.setDefaultTranche(fresh);
-        _prepareEntrant(DEAD_SHARES + 1);
-        assertEq(pool.previewDeposit(DEAD_SHARES + 1), 1);
+        _prepareEntrant(100_000);
+
         vm.prank(entrant);
-        vm.expectRevert(IUnderwriter.UnderwriterKilled.selector);
-        pool.deposit(DEAD_SHARES + 1, entrant);
-        assertEq(collateral.balanceOf(entrant), DEAD_SHARES + 1);
-        assertEq(pool.totalSupply(), 0);
-        assertEq(pool.totalDebt(), 0);
-        assertEq(Tranche(fresh).totalSupply(), 0, "the nested seed mint is rolled back too");
+        vm.expectRevert(abi.encodeWithSelector(IUnderwriter.FirstDepositTooSmall.selector, 99_999, 100_000));
+        pool.deposit(99_999, entrant);
+
+        vm.prank(entrant);
+        pool.deposit(100_000, entrant);
+        assertEq(pool.totalSupply(), 100_000);
+        assertEq(pool.totalAssets(), 99_000, "the tranche's seed costs at most 1% of par");
         assertFalse(pool.killed());
     }
 
@@ -341,12 +344,12 @@ contract UnderwriterRegressionTest is CapDeployer {
     }
 
     function _roundingState() internal {
-        _fundUnderwriter(address(pool), incumbent, 2_000);
-        pool.allocate(address(tranche), 1_904);
-        _mintCollateral(address(tranche), 33);
+        _fundUnderwriter(address(pool), incumbent, 100_000);
+        pool.allocate(address(tranche), 99_904);
+        _mintCollateral(address(tranche), 1_053);
         pool.report(address(tranche));
-        assertEq(pool.totalSupply(), 2_000);
-        assertEq(pool.totalAssets(), 2_021);
+        assertEq(pool.totalSupply(), 100_000);
+        assertEq(pool.totalAssets(), 101_042);
         assertEq(collateral.balanceOf(address(pool)), 96);
         assertEq(pool.unlockedSupply(), 95);
         assertEq(pool.convertToAssets(96), 97, "old ceil limit was not payable");
