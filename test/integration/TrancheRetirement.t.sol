@@ -117,7 +117,8 @@ contract TrancheRetirementTest is CapDeployer {
         _fundTranche(t, supplier, amount);
         address market = large.market();
         vm.prank(market);
-        assertEq(large.slash(1, makeAddr("recipient")), 1);
+        (uint256 slashed,) = large.slash(1, makeAddr("recipient"));
+        assertEq(slashed, 1);
         assertGt(large.totalAssets(), type(uint256).max / 100);
         assertFalse(large.killed());
         vm.prank(supplier);

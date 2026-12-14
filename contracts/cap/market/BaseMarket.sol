@@ -81,6 +81,7 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
 
     /// @inheritdoc IBaseMarket
     function removeTranche(address tranche, uint256[] calldata weights) external restricted nonReentrant {
+        _requireNotDefaulted();
         BaseMarketStorage storage $ = _getBaseMarketStorage();
         if (weights.length + 1 != $.tranches.length) revert InvalidTrancheCount();
         Tranche[] memory remaining = new Tranche[](weights.length);
@@ -122,6 +123,13 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         if (_buffer < MarketLimits.MIN_BUFFER || _buffer >= liquidationThreshold()) revert InvalidBuffer();
         $.buffer = _buffer;
         emit SetBuffer(_buffer);
+    }
+
+    /// @inheritdoc IBaseMarket
+    function setDefaultedDebt(uint256 amount) external restricted nonReentrant {
+        amount = Math.min(amount, totalDebt());
+        _getBaseMarketStorage().defaultedDebt = amount;
+        emit SetDefaultedDebt(amount);
     }
 
     /// @inheritdoc IBaseMarket
@@ -220,6 +228,11 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     }
 
     /// @inheritdoc IBaseMarket
+    function defaultedDebt() public view returns (uint256 amount) {
+        amount = _getBaseMarketStorage().defaultedDebt;
+    }
+
+    /// @inheritdoc IBaseMarket
     function targetHealth() public view returns (uint256 targetHealthValue) {
         BaseMarketStorage storage $ = _getBaseMarketStorage();
         targetHealthValue = $.targetHealth;
@@ -271,7 +284,9 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
 
     /// @inheritdoc IBaseMarket
     function maxLiquidatable() public view returns (uint256 liquidatable) {
-        (liquidatable,,) = _maxLiquidatable(totalDebt());
+        uint256 debt = totalDebt();
+        (liquidatable,,) = _maxLiquidatable(debt);
+        liquidatable = _withDefaulted(liquidatable, debt);
     }
 
     /// @dev Walk the waterfall junior first, as {_liquidate} slashes, clearing each tranche at its
@@ -341,6 +356,8 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         while (index < length && $.tranches[index].tranche != tranche) ++index;
         // a removed tranche backs nothing, so its exits must not wait on the listed tranches' feeds
         if (index == length) return 0;
+        // a declared default holds every listed tranche until it is liquidated or written off
+        if ($.defaultedDebt > 0) return ITranche(tranche).totalCapital();
 
         for (uint256 i = length - 1; i > index; --i) {
             uint256 backing = _backing($.tranches[i].tranche);
@@ -383,6 +400,7 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// @param recipient The account receiving the minted principal
     /// @param principal The amount of credit-backed stablecoin to mint
     function _borrow(address recipient, uint256 principal) internal {
+        _requireNotDefaulted();
         BaseMarketStorage storage $ = _getBaseMarketStorage();
         IStablecoin($.stablecoin).mintCreditBacked(recipient, principal);
         emit Borrow(recipient, principal);
@@ -411,7 +429,39 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         if (debt == 0) revert Healthy();
         uint256 debtThreshold;
         (liquidatable, debtThreshold, perDebts) = _maxLiquidatable(debt);
-        if (debtThreshold >= debt) revert Healthy();
+        liquidatable = _withDefaulted(liquidatable, debt);
+        if (debtThreshold >= debt && liquidatable == 0) revert Healthy();
+    }
+
+    /// @dev Raise a liquidation cap to the defaulted debt, which may be liquidated whatever the
+    /// market's health, up to what the collateral can recover
+    /// @param liquidatable The health-based cap in stablecoin units (18 decimals)
+    /// @param debt The outstanding debt in stablecoin units (18 decimals)
+    /// @return The larger of the two caps
+    function _withDefaulted(uint256 liquidatable, uint256 debt) private view returns (uint256) {
+        uint256 defaulted = Math.min(_getBaseMarketStorage().defaultedDebt, debt);
+        if (defaulted <= liquidatable) return liquidatable;
+        return Math.min(defaulted, recoverableDebt());
+    }
+
+    /// @dev Reduce the defaulted debt by debt that has been liquidated or written off
+    /// @param $ The market storage
+    /// @param amount The debt cleared, in stablecoin units (18 decimals)
+    function _reduceDefaulted(BaseMarketStorage storage $, uint256 amount) private {
+        uint256 defaulted = $.defaultedDebt;
+        if (defaulted > 0) $.defaultedDebt = defaulted - Math.min(defaulted, amount);
+    }
+
+    /// @dev Debt the borrower may repay, leaving the defaulted debt for liquidation or write-off
+    /// @param debt The outstanding debt in stablecoin units (18 decimals)
+    /// @return The repayable debt in stablecoin units (18 decimals)
+    function _repayable(uint256 debt) internal view returns (uint256) {
+        return debt - Math.min(_getBaseMarketStorage().defaultedDebt, debt);
+    }
+
+    /// @dev Revert while defaulted debt is outstanding, so new debt cannot dilute the loss
+    function _requireNotDefaulted() internal view {
+        if (_getBaseMarketStorage().defaultedDebt > 0) revert Defaulted();
     }
 
     /// @dev Repay debt and slash tranche collateral within the cap returned by {_checkLiquidation}.
@@ -431,18 +481,18 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         if (repaid == 0) return (0, 0);
 
         _repay(repaid);
+        _reduceDefaulted($, repaid);
 
-        // Each slash reports only the value it delivered, at that tranche's bonus. Remainder — empty
-        // junior, or a request below that tranche's token unit — is offered to the next.
-        // Dust left after the senior is uncollected; repayment already settled.
+        // Each slash reports only the value it delivered, at that tranche's bonus. Only an
+        // exhausted tranche offers its remainder to the next; a rounding remainder is uncollected.
         uint256 uncovered = repaid;
         for (uint256 i = $.tranches.length; i > 0;) {
             i--;
             uint256 toSlash = uncovered.rayMul(perDebts[i]);
-            uint256 slashedAmount = ITranche($.tranches[i].tranche).slash(toSlash, recipient);
+            (uint256 slashedAmount, bool exhausted) = ITranche($.tranches[i].tranche).slash(toSlash, recipient);
             slashed += slashedAmount;
-            uncovered =
-                slashedAmount == toSlash ? 0 : uncovered - Math.min(uncovered, slashedAmount.rayDiv(perDebts[i]));
+            if (!exhausted || slashedAmount == toSlash) break;
+            uncovered -= Math.min(uncovered, slashedAmount.rayDiv(perDebts[i]));
             if (uncovered == 0) break;
         }
 
@@ -461,6 +511,7 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         if (amount == 0) revert InvalidAmount();
         if (amount > unrecoverableDebt()) revert ExceedsUnrecoverableDebt();
         IStablecoin($.stablecoin).recognizeBadDebtInCredit(amount);
+        _reduceDefaulted($, amount);
         // callers have not yet reduced their books; subtract here so the log is post-write-off
         emit WriteOff(msg.sender, amount, totalDebt() - amount);
     }
