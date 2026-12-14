@@ -251,10 +251,28 @@ contract OracleTest is Test {
         assertEq(oracle.price(wsteth), 0, "the USD hop went stale");
     }
 
-    function test_price_toleratesAnAnswerStampedInTheFuture() public {
-        _set(steth, _chain(_hop(_stub(2000e18, block.timestamp + 1 hours, 1 minutes))));
+    function test_price_toleratesAnAnswerStampedSlightlyInTheFuture() public {
+        _set(steth, _chain(_hop(_stub(2000e18, block.timestamp + 1 minutes, 1 minutes))));
 
-        assertEq(oracle.price(steth), 2000e18, "not stale, and not a panic either");
+        assertEq(oracle.price(steth), 2000e18, "clock drift, not stale, and not a panic either");
+    }
+
+    function test_price_fallsToTheSecondaryWhenThePrimaryIsStampedFarInTheFuture() public {
+        IOracle.Source memory primary = _stub(2000e18, block.timestamp, 1 hours);
+        _set(steth, _chain(_hop(primary, _stub(1990e18, block.timestamp, 1 hours))));
+
+        MockAdapter(primary.adapter).set(2000e18, block.timestamp + 1 minutes + 1);
+        assertEq(oracle.price(steth), 1990e18, "a future stamp beyond drift is unusable");
+    }
+
+    function test_price_returnsZeroWhenBothFeedsAreStampedFarInTheFuture() public {
+        IOracle.Source memory primary = _stub(2000e18, block.timestamp, 1 hours);
+        IOracle.Source memory secondary = _stub(1990e18, block.timestamp, 1 hours);
+        _set(steth, _chain(_hop(primary, secondary)));
+
+        MockAdapter(primary.adapter).set(2000e18, block.timestamp + 1 hours);
+        MockAdapter(secondary.adapter).set(1990e18, block.timestamp + 1 hours);
+        assertEq(oracle.price(steth), 0, "neither answer is usable");
     }
 
     function test_price_fallsToTheSecondaryWhenThePrimaryAdapterHasNoCode() public {
