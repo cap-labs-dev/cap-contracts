@@ -30,4 +30,7 @@ library MarketLimits {
 
     /// @dev Maximum fixed loan term.
     uint256 internal constant MAX_TERM = 730 days;
+
+    /// @dev Maximum fixed-market grace period.
+    uint256 internal constant MAX_GRACE = 7 days;
 }

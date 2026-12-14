@@ -438,6 +438,24 @@ contract DebtLifecycleTest is CapDeployer {
         registry.createFixedMarket(_uniformAssets(weights.length), weights, "Bad", ownerRole, 0, 0, 1 days);
     }
 
+    function test_createFixedMarket_boundsGrace() public {
+        uint256[] memory weights = capConfig.defaultTrancheWeights;
+        address[] memory assets = _uniformAssets(weights.length);
+        uint64 ownerRole = _operatorRoleOf(defaultMarketOwner);
+
+        vm.expectRevert(IFixedMarket.InvalidGrace.selector);
+        registry.createFixedMarket(assets, weights, "Slow", ownerRole, 30 days, 30 days, 7 days + 1);
+
+        vm.expectRevert(IFixedMarket.InvalidTermLimits.selector);
+        registry.createFixedMarket(assets, weights, "Short", ownerRole, 30 days, 7 days - 1, 7 days);
+
+        (address market,) = registry.createFixedMarket(assets, weights, "Edge", ownerRole, 30 days, 7 days, 7 days);
+        assertEq(FixedMarket(market).grace(), 7 days, "the bound itself is accepted");
+
+        vm.expectRevert(IFixedMarket.InvalidTermLimits.selector);
+        FixedMarket(market).setTermLimits(30 days, 7 days - 1);
+    }
+
     // ── tranches never hold a standing allowance over underwriter assets ─────
 
     function test_trancheAllowance_onlyForTheAllocationInFlight() public {

@@ -176,8 +176,8 @@ interface IRegistry {
     /// @param name The market name
     /// @param marketOwnerRole The market owner operator role id
     /// @param maximumTermLimit The maximum loan term
-    /// @param minimumTermLimit The minimum loan term
-    /// @param grace The grace period after expiry for admin extensions
+    /// @param minimumTermLimit The minimum loan term, at least the grace period
+    /// @param grace The grace period after expiry for admin extensions, at most 7 days
     /// @return market The deployed market
     /// @return deployedTranches The deployed tranche addresses in seniority order
     function createFixedMarket(
