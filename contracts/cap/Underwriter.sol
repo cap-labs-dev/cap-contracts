@@ -331,6 +331,10 @@ contract Underwriter layout at erc7201("cap.storage.Underwriter") is IUnderwrite
     function setCuratorFee(address _recipient, uint256 _rate) external restricted {
         if (_rate > MAX_CURATOR_FEE) revert InvalidCuratorFee();
         if (_recipient == address(0) && _rate != 0) revert CuratorFeeRecipientRequired();
+        address[] memory tranches = _registeredTranches.values();
+        for (uint256 i; i < tranches.length; ++i) {
+            if (debt[tranches[i]] > 0) _report(tranches[i]);
+        }
         curatorFeeRecipient = _recipient;
         curatorFeeRate = _rate;
         emit SetCuratorFee(_recipient, _rate);
