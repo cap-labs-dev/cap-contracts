@@ -34,6 +34,7 @@ interface IBaseMarket {
         uint256 buffer;
         Tranche[] tranches;
         uint256 marketMultiplier;
+        uint256 defaultedDebt;
     }
 
     /// @notice The loan-to-value ratio exceeds the liquidation threshold minus buffer
@@ -53,6 +54,9 @@ interface IBaseMarket {
 
     /// @notice The market is healthy and cannot be liquidated
     error Healthy();
+
+    /// @notice The market has defaulted debt outstanding
+    error Defaulted();
 
     /// @notice The market has become unhealthy
     error Unhealthy();
@@ -118,6 +122,10 @@ interface IBaseMarket {
     /// @param buffer The new buffer in ray decimals
     event SetBuffer(uint256 buffer);
 
+    /// @notice The defaulted debt was set
+    /// @param amount The defaulted debt, in stablecoin units (18 decimals)
+    event SetDefaultedDebt(uint256 amount);
+
     /// @notice Emitted when the target health is updated
     /// @param targetHealth The new target health in ray decimals
     event SetTargetHealth(uint256 targetHealth);
@@ -168,6 +176,18 @@ interface IBaseMarket {
     /// @param buffer The new buffer in ray decimals
     function setBuffer(uint256 buffer) external;
 
+    /// @notice Mark debt the borrower has declared it cannot repay
+    /// @dev Guardian only; capped at {totalDebt}, and zero clears it. While non-zero, up to this amount can
+    /// be liquidated whatever the market's health, every listed tranche's exits are locked, borrowing and
+    /// extensions revert {Defaulted}, and repayments are limited to the debt above it. Liquidations and
+    /// write-offs reduce it by the debt they clear, and everything unlocks once it reaches zero.
+    /// @param amount The defaulted debt, in stablecoin units (18 decimals)
+    function setDefaultedDebt(uint256 amount) external;
+
+    /// @notice Get the defaulted debt
+    /// @return amount The defaulted debt not yet liquidated or written off, in stablecoin units (18 decimals)
+    function defaultedDebt() external view returns (uint256 amount);
+
     /// @notice Set the target health
     /// @param targetHealth The new target health in ray decimals
     function setTargetHealth(uint256 targetHealth) external;
@@ -192,12 +212,12 @@ interface IBaseMarket {
         returns (address tranche);
 
     /// @notice Remove a tranche from this market, reweight the rest, and retire it
-    /// @dev Market owner only. Reverts {InvalidTrancheCount} unless `weights` has one entry fewer
-    /// than the market has tranches, {TrancheNotSet} if `tranche` is not listed, {Unhealthy} if
-    /// unhealthy afterwards, and {Undercovered} if the remaining tranches, each counted up to its
-    /// {ITranche-maxCapital}, cannot back the debt at their own `assetThreshold - buffer`. The removed
-    /// tranche is retired, so it takes no further deposits, and its {lockedValue} is zero, so its holders
-    /// can exit.
+    /// @dev Market owner only. Reverts {Defaulted} while {defaultedDebt} is non-zero,
+    /// {InvalidTrancheCount} unless `weights` has one entry fewer than the market has tranches,
+    /// {TrancheNotSet} if `tranche` is not listed, {Unhealthy} if unhealthy afterwards, and
+    /// {Undercovered} if the remaining tranches, each counted up to its {ITranche-maxCapital}, cannot
+    /// back the debt at their own `assetThreshold - buffer`. The removed tranche is retired, so it
+    /// takes no further deposits, and its {lockedValue} is zero, so its holders can exit.
     /// @param tranche The tranche to remove
     /// @param weights The remaining tranches' weights in ray decimals, in their current order
     function removeTranche(address tranche, uint256[] calldata weights) external;
@@ -295,7 +315,8 @@ interface IBaseMarket {
 
     /// @notice Get the maximum liquidatable debt
     /// @dev Uses one capital valuation to target {targetHealth}, capped at {recoverableDebt}. Walks the tranches
-    /// junior first, each at its asset's threshold and bonus, as liquidation slashes them.
+    /// junior first, each at its asset's threshold and bonus, as liquidation slashes them. At least
+    /// {defaultedDebt}, also capped at {recoverableDebt}, whatever the market's health.
     /// @return liquidatable The maximum liquidatable debt, in stablecoin units (18 decimals)
     function maxLiquidatable() external view returns (uint256 liquidatable);
 
@@ -312,8 +333,9 @@ interface IBaseMarket {
     /// @notice Get the capital a tranche must keep locked to back the market's debt
     /// @dev USD, 18 decimals, rounded up. Juniors lock first, each counted up to its
     /// {ITranche-maxCapital} and backing debt at its asset's `threshold - buffer`. A tranche whose asset
-    /// threshold is at or below the buffer locks all of its capital. Zero when the market has no debt or
-    /// the tranche is not listed, without consulting the oracle.
+    /// threshold is at or below the buffer locks all of its capital, as does every listed tranche while
+    /// {defaultedDebt} is non-zero. Zero when the market has no debt or the tranche is not listed, without
+    /// consulting the oracle.
     /// @param tranche The tranche address
     /// @return value The locked capital value in USD (18 decimals)
     function lockedValue(address tranche) external view returns (uint256 value);
