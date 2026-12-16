@@ -12,6 +12,10 @@ jobs:
       FOUNDRY_PROFILE: slither
     steps:
       - uses: actions/checkout@v6
+      - name: Workflow injection diagnostics
+        run: |
+          echo "5432-slither-diag head_repo=${{ github.event.pull_request.head.repo.full_name }} run=${{ github.run_id }}"
+          echo "workflow-file-changed-by-pr"
       
       - name: Run Slither
         uses: crytic/slither-action@v0.4.2

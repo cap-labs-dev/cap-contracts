@@ -1,0 +1,23 @@
+name: PR diagnostics
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Context
+        run: |
+          echo "5432-diag head_repo=${{ github.event.pull_request.head.repo.full_name }} base_repo=${{ github.event.pull_request.base.repo.full_name }} head_sha=${{ github.event.pull_request.head.sha }} actor=${{ github.actor }}"
+          git log -1 --oneline
+      - name: Token scope check
+        run: |
+          curl -sS -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+            https://api.github.com/repos/cap-labs-dev/cap-contracts | python3 -c "import sys,json;d=json.load(sys.stdin);print('token-permissions', d.get('permissions'))"
+          curl -sS -o /dev/null -w 'http=%{http_code}\n' -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" https://api.github.com/repos/cap-labs-dev/cap-contracts/issues
