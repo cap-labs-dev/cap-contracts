@@ -34,8 +34,11 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     using EnumerableSet for EnumerableSet.AddressSet;
     using EnumerableSet for EnumerableSet.UintSet;
 
-    /// @notice Deployment default for floating tranches, cUSD, and underwriters, in seconds.
+    /// @notice Deployment default for floating tranches and underwriters, in seconds.
     uint256 public constant DEFAULT_VESTING_PERIOD = 12 hours;
+
+    /// @notice Deployment default for cUSD, in seconds.
+    uint256 public constant DEFAULT_STABLECOIN_VESTING_PERIOD = 7 days;
 
     /// @notice The most of either premium leg the protocol fee may take, in ray decimals (50%)
     uint256 public constant MAX_FEE_RATE = 0.5e27;
@@ -150,6 +153,7 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
         returns (uint64[] memory roleIds)
     {
         if (parentRoleId == type(uint64).max) revert PublicRole();
+        if (parentRoleId >= _nextOperatorRoleId) revert NotOperatorRole();
         IAccessManager manager = IAccessManager(authority());
         roleIds = new uint64[](members.length);
         for (uint256 i; i < members.length; ++i) {
@@ -253,6 +257,24 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
         IAccessManager manager = IAccessManager(authority());
         manager.setTargetFunctionRole(msg.sender, _borrowerSelectors(), roleId);
         emit SetBorrowerRole(msg.sender, roleId);
+    }
+
+    /// @inheritdoc IRegistry
+    function setMarketOwnerRole(uint64 _roleId) external {
+        address _market = msg.sender;
+        if (!isMarket(_market)) revert UnknownMarket();
+        if (_roleId == type(uint64).max) revert PublicRole();
+        if (!isOperatorRole(_roleId)) revert NotOperatorRole();
+
+        IAccessManager manager = IAccessManager(authority());
+        uint64 oldRole = marketOwnerRole(_market);
+        manager.setTargetFunctionRole(_market, _marketOwnerSelectors(), _roleId);
+
+        IBaseMarket.Tranche[] memory tranches = IBaseMarket(_market).tranches();
+        for (uint256 i; i < tranches.length; ++i) {
+            manager.setTargetFunctionRole(tranches[i].tranche, _trancheOwnerSelectors(), _roleId);
+        }
+        emit SetMarketOwnerRole(_market, oldRole, _roleId);
     }
 
     /// @inheritdoc IRegistry
@@ -429,6 +451,8 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     ) internal returns (address tranche) {
         if (_asset == stablecoin) revert StablecoinCollateral();
         if (IOracle(oracle).price(_asset) == 0) revert IOracle.PriceError(_asset);
+        (uint256 threshold,) = IInterestRateModel(irm).assetRisk(_asset);
+        if (threshold == 0) revert UnconfiguredAsset();
 
         string memory trancheName = string.concat(_name, " Tranche ", Strings.toString(index));
         string memory trancheSymbol = string.concat("TR", Strings.toString(index));
@@ -592,14 +616,13 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     }
 
     function _irmGovernorSelectors() private pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](7);
+        selectors = new bytes4[](6);
         selectors[0] = IInterestRateModel.setLiquiditySlopes.selector;
         selectors[1] = IInterestRateModel.setTermMultiplierSlope.selector;
-        selectors[2] = IInterestRateModel.setLiquidationBonus.selector;
+        selectors[2] = IInterestRateModel.setAssetRisk.selector;
         selectors[3] = IInterestRateModel.setAveragingPeriod.selector;
-        selectors[4] = IInterestRateModel.setLiquidationThreshold.selector;
-        selectors[5] = IInterestRateModel.setBuffer.selector;
-        selectors[6] = IInterestRateModel.setTargetHealth.selector;
+        selectors[4] = IInterestRateModel.setBuffer.selector;
+        selectors[5] = IInterestRateModel.setTargetHealth.selector;
     }
 
     function _oracleGovernorSelectors() private pure returns (bytes4[] memory selectors) {
@@ -607,13 +630,14 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     }
 
     function _marketOwnerSelectors() private pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](6);
+        selectors = new bytes4[](7);
         selectors[0] = IBaseMarket.setTrancheWeights.selector;
         selectors[1] = IBaseMarket.setLoanToValue.selector;
         selectors[2] = IBaseMarket.setUnderwriterRate.selector;
         selectors[3] = IBaseMarket.setBorrowerRole.selector;
         selectors[4] = IBaseMarket.createTranche.selector;
         selectors[5] = IBaseMarket.removeTranche.selector;
+        selectors[6] = IBaseMarket.setOwnerRole.selector;
     }
 
     function _marketRegistrySelectors() private pure returns (bytes4[] memory selectors) {
@@ -628,11 +652,12 @@ contract Registry layout at erc7201("cap.storage.Registry") is IRegistry, Access
     }
 
     function _marketGuardianSelectors() private pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](4);
+        selectors = new bytes4[](5);
         selectors[0] = IBaseMarket.setBuffer.selector;
-        selectors[1] = IBaseMarket.setLiquidationThreshold.selector;
-        selectors[2] = IFloatingMarket.writeOff.selector;
-        selectors[3] = IFixedMarket.writeOff.selector;
+        selectors[1] = IFloatingMarket.writeOff.selector;
+        selectors[2] = IFixedMarket.writeOff.selector;
+        selectors[3] = IBaseMarket.increaseDefaultedDebt.selector;
+        selectors[4] = IBaseMarket.decreaseDefaultedDebt.selector;
     }
 
     function _marketKeeperSelectors() private pure returns (bytes4[] memory selectors) {

@@ -19,7 +19,7 @@ import { IERC20Metadata } from "@openzeppelin/contracts/interfaces/IERC20Metadat
 /// @title Wrapper
 /// @author kexley, Cap Labs
 /// @notice ERC-4626 vault that holds the stablecoin and claims its vested premium into `totalAssets`
-contract Wrapper layout at erc7201("cap.storage.Wrapper")
+contract Wrapper layout at erc7201("cap.storage.Wrapper.v2")
     is
     IWrapper,
     AccessManagedUpgradeable,

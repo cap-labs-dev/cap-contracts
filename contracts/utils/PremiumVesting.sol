@@ -23,7 +23,7 @@ abstract contract PremiumVesting is IPremiumVesting, AccessManagedUpgradeable, E
     /// @dev Precision of {premiumPerShare}
     uint256 private constant RAY = WadRayMath.RAY;
 
-    /// @custom:storage-location cap.storage.PremiumVesting
+    /// @custom:storage-location erc7201:cap.storage.PremiumVesting
     /// @param vestingPeriod Configured time constant in seconds
     /// @param remainder Premium still held
     /// @param lastUpdate The point accrual has been settled up to

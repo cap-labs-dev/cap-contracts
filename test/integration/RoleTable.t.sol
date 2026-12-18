@@ -75,6 +75,7 @@ contract RoleTableTest is CapDeployer {
         _expectRole(market, IBaseMarket.setUnderwriterRate.selector, ownerRole, "setUnderwriterRate");
         _expectRole(market, IBaseMarket.createTranche.selector, ownerRole, "createTranche");
         _expectRole(market, IBaseMarket.removeTranche.selector, ownerRole, "removeTranche");
+        _expectRole(market, IBaseMarket.setOwnerRole.selector, ownerRole, "setOwnerRole");
         _expectRole(market, IBaseMarket.setTranches.selector, CapRoles.REGISTRY, "setTranches");
 
         // only the designated borrower can draw credit
@@ -86,8 +87,9 @@ contract RoleTableTest is CapDeployer {
 
         // the guardian tightens risk and recognises losses
         _expectRole(market, IBaseMarket.setBuffer.selector, CapRoles.GUARDIAN, "setBuffer");
-        _expectRole(market, IBaseMarket.setLiquidationThreshold.selector, CapRoles.GUARDIAN, "setLiquidationThreshold");
         _expectRole(market, IFloatingMarket.writeOff.selector, CapRoles.GUARDIAN, "writeOff");
+        _expectRole(market, IBaseMarket.increaseDefaultedDebt.selector, CapRoles.GUARDIAN, "increaseDefaultedDebt");
+        _expectRole(market, IBaseMarket.decreaseDefaultedDebt.selector, CapRoles.GUARDIAN, "decreaseDefaultedDebt");
 
         _expectRole(market, IFloatingMarket.liquidate.selector, CapRoles.LIQUIDATOR, "liquidate");
 
@@ -202,6 +204,20 @@ contract RoleTableTest is CapDeployer {
     function test_createChildRoles_rejectsPublicParentRole() public {
         vm.expectRevert(IRegistry.PublicRole.selector);
         registry.createChildRoles(PUBLIC_ROLE, new address[][](0));
+    }
+
+    /// @dev A future operator id cannot be reserved as a parent, so no role can administer itself
+    function test_createChildRoles_rejectsAParentThatDoesNotExistYet() public {
+        address[][] memory members = new address[][](1);
+        members[0] = new address[](1);
+        members[0][0] = makeAddr("member");
+        uint64[] memory roleIds = registry.createChildRoles(CapRoles.GOVERNOR, members);
+
+        vm.expectRevert(IRegistry.NotOperatorRole.selector);
+        registry.createChildRoles(roleIds[0] + 1, members);
+
+        uint64[] memory children = registry.createChildRoles(roleIds[0], members);
+        assertEq(accessManager.getRoleAdmin(children[0]), roleIds[0], "an existing operator role can parent");
     }
 
     function test_createChildRoles_rejectsZeroAddressMember() public {
@@ -361,6 +377,44 @@ contract RoleTableTest is CapDeployer {
         assertEq(
             accessManager.getRoleAdmin(_depositorRole(existing[0])), originalRole, "the older tranches do not move"
         );
+    }
+
+    function test_setOwnerRole_movesEveryOwnerPower() public {
+        (address marketAddr, address[] memory tranches) =
+            _createMarket("handover", defaultMarketOwner, defaultBorrower, capConfig.defaultTrancheWeights);
+        uint64 oldRole = _operatorRoleOf(defaultMarketOwner);
+        uint64 newRole = _assignOperator(makeAddr("newMarketOwner"));
+
+        vm.expectEmit(address(registry));
+        emit IRegistry.SetMarketOwnerRole(marketAddr, oldRole, newRole);
+        IBaseMarket(marketAddr).setOwnerRole(newRole);
+
+        assertEq(registry.marketOwnerRole(marketAddr), newRole);
+        assertEq(accessManager.getTargetFunctionRole(marketAddr, IBaseMarket.setBorrowerRole.selector), newRole);
+        assertEq(accessManager.getTargetFunctionRole(marketAddr, IBaseMarket.setOwnerRole.selector), newRole);
+        for (uint256 i; i < tranches.length; ++i) {
+            assertEq(accessManager.getTargetFunctionRole(tranches[i], ITranche.setDepositorRole.selector), newRole);
+            assertEq(accessManager.getRoleAdmin(_depositorRole(tranches[i])), oldRole, "role admins never move");
+        }
+    }
+
+    function test_setOwnerRole_validation() public {
+        (address marketAddr,) =
+            _createMarket("handover", defaultMarketOwner, defaultBorrower, capConfig.defaultTrancheWeights);
+        uint64 newRole = _assignOperator(makeAddr("newMarketOwner"));
+
+        address stranger = makeAddr("stranger");
+        vm.prank(stranger);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        IBaseMarket(marketAddr).setOwnerRole(newRole);
+
+        vm.expectRevert(IRegistry.PublicRole.selector);
+        IBaseMarket(marketAddr).setOwnerRole(type(uint64).max);
+        vm.expectRevert(IRegistry.NotOperatorRole.selector);
+        IBaseMarket(marketAddr).setOwnerRole(CapRoles.GOVERNOR);
+
+        vm.expectRevert(IRegistry.UnknownMarket.selector);
+        registry.setMarketOwnerRole(newRole);
     }
 
     function test_marketOwnerRole_isZeroForAMarketItDidNotDeploy() public {
@@ -575,15 +629,7 @@ contract RoleTableTest is CapDeployer {
         // Registry and asserted alongside the market table
         _expectRole(address(irm), IInterestRateModel.setLiquiditySlopes.selector, CapRoles.GOVERNOR, "slopes");
         _expectRole(address(irm), IInterestRateModel.setTermMultiplierSlope.selector, CapRoles.GOVERNOR, "term slope");
-        _expectRole(
-            address(irm), IInterestRateModel.setLiquidationBonus.selector, CapRoles.GOVERNOR, "liquidation bonus"
-        );
-        _expectRole(
-            address(irm),
-            IInterestRateModel.setLiquidationThreshold.selector,
-            CapRoles.GOVERNOR,
-            "default liquidation threshold"
-        );
+        _expectRole(address(irm), IInterestRateModel.setAssetRisk.selector, CapRoles.GOVERNOR, "asset risk");
         _expectRole(address(irm), IInterestRateModel.setBuffer.selector, CapRoles.GOVERNOR, "default buffer");
         _expectRole(
             address(irm), IInterestRateModel.setTargetHealth.selector, CapRoles.GOVERNOR, "default target health"

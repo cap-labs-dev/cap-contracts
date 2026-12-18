@@ -4,6 +4,7 @@ pragma solidity 0.8.36;
 import { IBaseMarket } from "../../interfaces/IBaseMarket.sol";
 import { IFixedMarket } from "../../interfaces/IFixedMarket.sol";
 import { IInterestRateModel } from "../../interfaces/IInterestRateModel.sol";
+import { MarketLimits } from "../../utils/MarketLimits.sol";
 import { MathUtils } from "../../utils/MathUtils.sol";
 import { WadRayMath } from "../../utils/WadRayMath.sol";
 import { BaseMarket } from "./BaseMarket.sol";
@@ -52,8 +53,9 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
         uint256 _grace
     ) external initializer {
         __BaseMarket_init(_authority, _registry, _name);
-        _setTermLimits(_maximumTermLimit, _minimumTermLimit);
+        if (_grace > MarketLimits.MAX_GRACE) revert InvalidGrace();
         grace = _grace;
+        _setTermLimits(_maximumTermLimit, _minimumTermLimit);
     }
 
     /// @inheritdoc IFixedMarket
@@ -138,7 +140,7 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
     /// @inheritdoc IFixedMarket
     function repay(uint256 id, uint256 amount) external nonReentrant returns (uint256 repaid) {
         _requireLoan(id);
-        repaid = _debtCheck(debt[id], amount);
+        repaid = _debtCheck(Math.min(debt[id], _repayable(_totalDebt)), amount);
         debt[id] -= repaid;
         _totalDebt -= repaid;
         _repay(repaid);
@@ -161,8 +163,8 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
         }
         uint256 requested = _debtCheck(owed, amount);
         // one health check for the whole call, so it can reach target health across loans
-        uint256 liquidatable = _checkLiquidation(totalCapital(), totalDebt());
-        (repaid, valueSlashed) = _liquidate(recipient, requested, liquidatable);
+        (uint256 liquidatable, uint256[] memory perDebts) = _checkLiquidation(totalDebt());
+        (repaid, valueSlashed) = _liquidate(recipient, requested, liquidatable, perDebts);
         _totalDebt -= repaid;
         _spreadLiquidation(ids, recipient, repaid, valueSlashed);
     }
@@ -387,11 +389,14 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
     }
 
     /// @dev Store term limits. The maximum must be non-zero because rates divide by it;
-    /// the minimum must not exceed it or every term is invalid.
+    /// the minimum must not exceed it or every term is invalid, and must cover {grace}.
     /// @param _maximumTermLimit The maximum term of a loan
     /// @param _minimumTermLimit The minimum term of a loan
     function _setTermLimits(uint256 _maximumTermLimit, uint256 _minimumTermLimit) internal {
-        if (_maximumTermLimit == 0 || _minimumTermLimit > _maximumTermLimit) revert InvalidTermLimits();
+        if (
+            _maximumTermLimit == 0 || _maximumTermLimit > MarketLimits.MAX_TERM || _minimumTermLimit > _maximumTermLimit
+        ) revert InvalidTermLimits();
+        if (_minimumTermLimit < grace) revert InvalidTermLimits();
         maximumTermLimit = _maximumTermLimit;
         minimumTermLimit = _minimumTermLimit;
         emit SetTermLimits(_maximumTermLimit, _minimumTermLimit);
@@ -416,6 +421,7 @@ contract FixedMarket layout at erc7201("cap.storage.FixedMarket") is IFixedMarke
     /// @param extension The seconds added to expiry, including any arrears
     /// @param maxPremium The maximum combined premium accepted for this extension
     function _extend(uint256 id, uint256 extension, uint256 maxPremium) internal {
+        _requireNotDefaulted();
         expiry[id] += extension;
         (uint256 liquidityPremium, uint256 underwriterPremium) = _premiumStillToMint(debt[id], extension, 0);
         uint256 premium = liquidityPremium + underwriterPremium;

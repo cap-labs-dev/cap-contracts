@@ -25,7 +25,7 @@ abstract contract ERC7540AsyncRedeem is IERC7540AsyncRedeem, ERC7540Operator, ER
     using SafeERC20 for IERC20;
     using EnumerableSet for EnumerableSet.UintSet;
 
-    /// @custom:storage-location cap.storage.ERC7540AsyncRedeem
+    /// @custom:storage-location erc7201:cap.storage.ERC7540AsyncRedeem
     // forge-lint: disable-next-item(pascal-case-struct)
     struct ERC7540AsyncRedeemStorage {
         uint256 requestId;
@@ -130,11 +130,11 @@ abstract contract ERC7540AsyncRedeem is IERC7540AsyncRedeem, ERC7540Operator, ER
         returns (uint256 shares)
     {
         _checkController(_controller, msg.sender);
-        shares = _quoteWithdraw(_assets);
         uint256 maxShares = claimableRedeemRequest(_requestId, _controller);
-        if (shares > maxShares) revert ERC4626ExceededMaxRedeem(_controller, shares, maxShares);
         uint256 maxAssets = convertToAssets(maxShares);
         if (_assets > maxAssets) revert ERC4626ExceededMaxWithdraw(_controller, _assets, maxAssets);
+        shares = _quoteWithdraw(_assets);
+        if (shares > maxShares) revert ERC4626ExceededMaxRedeem(_controller, shares, maxShares);
 
         _claim(_receiver, _controller, _assets, shares, _requestId);
     }
@@ -243,7 +243,7 @@ abstract contract ERC7540AsyncRedeem is IERC7540AsyncRedeem, ERC7540Operator, ER
 
     /// @notice Claimable shares across `controller`'s requests, not an instant share balance
     /// @dev Sum of {claimableRedeemRequest} for that controller, capped by {unlockedSupply}.
-    /// A Cap {ITranche} may revert {ITranche-InvalidPrice} when that cap needs a price.
+    /// Zero on a Cap {ITranche} when that cap needs a price the oracle cannot give.
     /// @param _controller Request controller, not an instant share-balance owner
     /// @return maxShares Currently claimable shares
     function maxRedeem(address _controller)
@@ -268,8 +268,8 @@ abstract contract ERC7540AsyncRedeem is IERC7540AsyncRedeem, ERC7540Operator, ER
 
     /// @notice Asset quote of {maxRedeem} for `controller`
     /// @dev `convertToAssets` of the claimable share limit (floored). Not a withdraw from the
-    /// owner's share balance. A Cap {ITranche} may revert {ITranche-InvalidPrice} when
-    /// {maxRedeem} needs a price.
+    /// owner's share balance. Zero on a Cap {ITranche} when {maxRedeem} needs a price the
+    /// oracle cannot give.
     /// @param _controller Request controller, not an instant share-balance owner
     /// @return maxAssets Currently claimable assets
     function maxWithdraw(address _controller)

@@ -9,6 +9,8 @@ import { IERC4626 } from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 /// @dev Fresh deployments seed unredeemable shares via {DeadShares}.
 /// Deposits and mints must issue at least one share or revert with {ZeroShares}.
 /// A deposit preview can still return zero when the asset amount rounds below one share.
+/// The live stcUSD proxy still holds v1 data in `cap.storage.StakedCap` and `cap.storage.Access`;
+/// upgrades must not reuse those namespaces.
 interface IWrapper is IERC4626 {
     /// @notice The deposit or mint produces zero shares
     error ZeroShares();

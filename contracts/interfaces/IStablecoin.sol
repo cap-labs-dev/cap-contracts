@@ -4,7 +4,9 @@ pragma solidity 0.8.36;
 /// @title IStablecoin
 /// @author kexley, Cap Labs
 /// @notice Interface for the credit-backed ERC-7540 stablecoin
-/// @dev The implementation is ERC-20 with ERC-2612
+/// @dev The implementation is ERC-20 with ERC-2612. The live cUSD proxy still holds v1 data in
+/// `cap.storage.Vault`, `cap.storage.Minter`, `cap.storage.FractionalReserve` and `cap.storage.Access`;
+/// upgrades must not reuse those namespaces.
 interface IStablecoin {
     /// @notice Emitted when credit-backed tokens are minted
     /// @param to The recipient

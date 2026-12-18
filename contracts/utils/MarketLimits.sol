@@ -16,9 +16,26 @@ library MarketLimits {
     /// @dev Minimum target health after liquidation, in ray decimals.
     uint256 internal constant MIN_TARGET_HEALTH = 1.25e27;
 
+    /// @dev Maximum target health after liquidation, in ray decimals.
+    uint256 internal constant MAX_TARGET_HEALTH = 2e27;
+
     /// @dev Maximum collateral bonus per unit of debt liquidated: 10%, in ray decimals.
     uint256 internal constant MAX_LIQUIDATION_BONUS = 0.1e27;
 
     /// @dev Maximum configured tranches per market, including empty, killed and zero-weight tranches.
     uint256 internal constant MAX_TRANCHES = 10;
+
+    /// @dev Maximum interest rate per year: 1000%, in ray decimals. Bounds a loan's liquidity rate after the
+    /// market and term multipliers plus its underwriter rate. Floating indices compound continuously at
+    /// this rate.
+    uint256 internal constant MAX_RATE = 10e27;
+
+    /// @dev Maximum market multiplier and term multiplier, in ray decimals.
+    uint256 internal constant MAX_MULTIPLIER = 10e27;
+
+    /// @dev Maximum fixed loan term.
+    uint256 internal constant MAX_TERM = 730 days;
+
+    /// @dev Maximum fixed-market grace period.
+    uint256 internal constant MAX_GRACE = 7 days;
 }

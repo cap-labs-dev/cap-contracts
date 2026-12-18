@@ -16,7 +16,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 - **Issue:** Reserve or credit losses may be observable before recognition changes redemption pricing. Earlier exits can leave more loss with remaining holders.
 - **Accepted:** Holders can exit between loss visibility and guardian action, limited to reserves on hand at redemption and the applicable withdrawal limits.
-- **Mitigation:** Prompt monitoring and private submission reduce some timing risk but cannot eliminate it. Credit-loss recognition must also respect liquidation ordering.
+- **Mitigation:** Prompt monitoring and private submission reduce some timing risk but cannot eliminate it. Credit-loss recognition must also respect liquidation ordering. When a borrower declares a default, the guardian marks the amount with `setDefaultedDebt`, which locks every tranche exit and new borrowing in that market, limits repayment to the rest of the debt, and lets that amount be liquidated while the market is healthy, until it has been liquidated or written off.
 
 #### Reserve recovery needs explicit bad-debt coverage
 
@@ -59,7 +59,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 - **Issue:** Repayment after expiry does not add overdue interest. A borrower can repay before an extension and avoid charges for the overdue interval.
 - **Accepted:** Overdue premiums are charged when the loan is extended, not automatically at expiry or repayment.
-- **Mitigation:** Keepers should extend overdue loans once the grace period permits. The contracts do not guarantee that extension happens before repayment.
+- **Mitigation:** Keepers should extend overdue loans once the grace period permits. Grace is capped at 7 days and cannot exceed the minimum term, so a borrower can avoid at most that much overdue interest and never more than the term they paid for. The contracts do not guarantee that extension happens before repayment.
 
 #### Overdue rolls price arrears into the term multiplier
 
@@ -105,7 +105,7 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 - **Issue:** Newly borrowed cUSD can earn a share of the loan's upfront liquidity premium.
 - **Accepted:** Borrowed tokens remain eligible for rewards. Holding them has an opportunity cost, but the resulting rebate can still be substantial.
-- **Mitigation:** Premiums are shared across all opted-in cUSD holders, limiting the borrower's rebate to its proportional share. Other holders dilute that share, although it can remain large if the borrower dominates opted-in supply. Longer vesting spreads the rebate over time; the deployment default is 12 hours.
+- **Mitigation:** Premiums are shared across all opted-in cUSD holders, limiting the borrower's rebate to its proportional share. Other holders dilute that share, although it can remain large if the borrower dominates opted-in supply. Longer vesting spreads the rebate over time; the cUSD deployment default is 7 days.
 
 #### Premium rounding and capped claims can leave rewards unpaid
 
@@ -129,41 +129,35 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 #### Default allocation can reduce Underwriter exit liquidity
 
-- **Issue:** Withdrawing idle funds and depositing again allocates them to the default tranche, reducing immediate liquidity for remaining holders.
-- **Accepted:** Deposits auto-allocate; exits pay only from idle balances.
-- **Mitigation:** Curators can remove the default tranche or deallocate capital. Allocated or locked funds may delay exits.
+- **Issue:** Withdrawing idle funds and depositing again allocates them to the default tranche, reducing immediate liquidity for remaining holders. New deposits are likewise allocated rather than held to fill queued exits.
+- **Accepted:** Deposits auto-allocate; exits pay only from idle balances. Managing the pool's liquidity is the allocator's responsibility.
+- **Mitigation:** Curators can remove the default tranche, which holds new deposits idle to fill queued exits, or deallocate capital. Allocated or locked funds may delay exits.
 
 #### Tranche exits can raise market LTV above the configured loan-to-value
 
-- **Issue:** `lockedValue()` sizes the capital tranches must keep as `debt / (LT - buffer)`, not by `loanToValue`. When `loanToValue` is below `LT - buffer`, senior exits can raise the market's debt-to-capital ratio up to `LT - buffer` and leave `totalDebt` above `creditLimit()`.
-- **Accepted:** `loanToValue` limits new borrowing only. The exit lock follows the guardian-controlled `LT - buffer`, which keeps debt at least the buffer below the liquidation threshold.
+- **Issue:** `lockedValue()` sizes the capital tranches must keep at each asset's `LT - buffer`, not by `loanToValue`. When `loanToValue` is below `LT - buffer`, senior exits can raise the market's debt-to-capital ratio up to `LT - buffer` and leave `totalDebt` above `creditLimit()`.
+- **Accepted:** `loanToValue` limits new borrowing only. The exit lock follows the governor's asset LT and the guardian's buffer, which keeps debt at least the buffer below the liquidation threshold.
 - **Rationale:** Locking against the market owner's `loanToValue` would let the owner lock tranche capital, including queued redemptions, by lowering it. A `loanToValue` of zero, used to stop new borrowing, would also make the lock divide by zero and block every tranche exit.
-- **Mitigation:** Debt above `creditLimit()` stops further borrowing until capital returns or debt is repaid. The guardian can raise the buffer or lower LT to hold more capital behind the debt.
+- **Mitigation:** Debt above `creditLimit()` stops further borrowing until capital returns or debt is repaid. The guardian can raise the buffer, or the governor lower an asset's LT, to hold more capital behind the debt.
 
 #### Seeding an empty tranche costs the Underwriter pool
 
 - **Issue:** An allocation into an empty tranche creates 1,000 permanent dead shares after pool issuance has been quoted, reducing pool NAV.
-- **Accepted:** This one-time cost per newly funded tranche is borne through pool NAV. It is measured in smallest share units and is not necessarily charged solely to the new depositor.
+- **Accepted:** This one-time cost per newly funded tranche is borne through pool NAV. It is measured in smallest share units and is not necessarily charged solely to the new depositor. The pool's first deposit must be at least 100,000 wei, so one seed costs a new pool at most 1% of par.
 
 ### Liquidation and collateral pricing
 
-#### Write-offs can leave healthy, unliquidatable debt
+#### Raising an asset's liquidation bonus can make existing debt unrecoverable
 
-- **Issue:** A floating write-off can leave healthy residual debt. A nonzero buffer does not prevent this.
-- **Accepted:** The guardian can write off unrecoverable debt even if the residual becomes unliquidatable.
-- **Mitigation:** The 10-percentage-point minimum buffer prevents immediate renewed borrowing against unchanged collateral after a full floating write-off. Guardians should liquidate before writing off when the residual would become healthy; the buffer does not enforce that ordering.
-
-#### Raising the liquidation bonus can make existing debt unrecoverable
-
-- **Issue:** Every market reads the global liquidation bonus live, and recoverable debt is `capital / (1 + liquidationBonus)`. Raising the bonus lowers recoverable debt in every market at once. Where debt has grown past the credit limit through accrual, arrears, or a fall in collateral value, part of it can become unrecoverable. If `LT × (1 + liquidationBonus) > 1` (using fractional ratios), that part can still be healthy and therefore not liquidatable.
+- **Issue:** Every market reads each asset's liquidation bonus live, and recoverable debt is the sum of each tranche's `capital / (1 + liquidationBonus)`. Raising an asset's bonus lowers recoverable debt in every market holding it at once. Where debt has grown past the credit limit through accrual, arrears, or a fall in collateral value, part of it can become unrecoverable. Because every asset keeps `LT × (1 + liquidationBonus) < 1` (using fractional ratios), that part always leaves the market unhealthy and liquidatable.
 - **Accepted:** Governance can change the bonus up to `MAX_LIQUIDATION_BONUS` at any time. The setter does not check market state.
 - **Rationale:** Debt within the credit limit stays recoverable at any allowed bonus: credit is at most `LT - buffer`, at most 90% of collateral, while at a 10% bonus recoverable debt is about 90.91% of collateral. Blocking increases while a market is distressed would also prevent raising liquidator incentives when they are most needed.
-- **Mitigation:** Before raising the bonus, governance should review markets whose debt exceeds their credit limit. An execution delay can be applied to `setLiquidationBonus` through AccessManager role configuration. A higher bonus does not write off debt; write-offs remain a separate guardian action.
+- **Mitigation:** Before raising the bonus, governance should review markets whose debt exceeds their credit limit. An execution delay can be applied to `setAssetRisk` through AccessManager role configuration. A higher bonus does not write off debt; write-offs remain a separate guardian action.
 
 #### Liquidation rounding can reduce collateral payouts
 
 - **Issue:** Collateral payouts round down to token units, so a liquidator can receive less than the intended repayment-plus-bonus value.
-- **Accepted:** Any residual value left after the liquidation waterfall is not refunded or deducted from the liquidator's cUSD repayment.
+- **Accepted:** Any residual value left after the liquidation waterfall is not refunded or deducted from the liquidator's cUSD repayment. A rounding remainder is not passed to the next tranche, so the liquidator rather than a senior tranche absorbs it, at less than one token unit per liquidation.
 - **Mitigation:** Liquidators must account for collateral token precision when sizing repayments, especially small ones.
 
 #### Liquidation has no minimum output
@@ -174,17 +168,23 @@ Based on commit `5e857ffce7c2f342472a0c9d2565f3b4cd9578f9`, reviewed on 12 Octob
 
 #### Unavailable collateral prices can block market operations
 
-- **Issue:** If a funded tranche's price is unavailable, market borrowing, liquidation, and exits that require that price can revert.
-- **Accepted:** These operations require valid prices and may stop until pricing is restored.
-- **Mitigation:** The oracle tries a secondary source when the primary fails. Tranches without live shares do not need price valuation, a market owner can remove a tranche whose feed has failed if the rest can back the debt, and debt-free tranche exits remain available.
+- **Issue:** If a funded tranche's price is unavailable, market borrowing, liquidation, and exits that require that price can revert. This includes a tranche with zero `maxCapital`: its collateral still counts towards health and sits in the liquidation waterfall, so it is still priced. Once the market is liquidatable, `removeTranche` cannot clear it either.
+- **Accepted:** These operations require valid prices and may stop until pricing is restored. Valuing such a tranche at zero would let liquidations pass it and slash more senior tranches first.
+- **Mitigation:** The oracle tries a secondary source when the primary fails, and governance can restore a price with `setSource`. Tranches without live shares do not need price valuation, a market owner can remove a tranche whose feed has failed if the rest can back the debt, and debt-free tranche exits remain available.
 
 ### Redemption queues
 
 #### Queued redemptions remain exposed to losses and changing liquidity
 
-- **Issue:** Queued shares earn no new premiums and remain exposed to losses. Previously claimable shares can become pending again if unlocked liquidity falls. After a request settles out of order, a fall in liquidity can leave earlier and later requests claimable against the same unlocked shares; whichever claims first is paid, so a later request can exit ahead of an earlier one, which stays exposed to losses for longer.
-- **Accepted:** Requests record shares, not a fixed payout or permanently reserved assets. Value and availability are determined at claim time; requests cannot be cancelled.
+- **Issue:** Queued shares earn no new premiums and remain exposed to losses. Previously claimable shares can become pending again if unlocked liquidity falls, including when new borrowing raises a junior tranche's lock: queued shares are excluded from `creditLimit` but still back the debt. After a request settles out of order, a fall in liquidity can leave earlier and later requests claimable against the same unlocked shares; whichever claims first is paid, so a later request can exit ahead of an earlier one, which stays exposed to losses for longer.
+- **Accepted:** Requests record shares, not a fixed payout or permanently reserved assets. Value and availability are determined at claim time; requests cannot be cancelled. Junior tranches are first-loss capital, and being locked again by new borrowing is part of that risk.
 - **Mitigation:** Rewards earned before queueing remain claimable. Instant exits avoid waiting where liquidity permits. Integrators must handle changing availability and claim reverts.
+
+#### Redemption claims have no slippage bound
+
+- **Issue:** `redeem` and `withdraw` take no minimum assets out or maximum shares in. Payouts are priced when the request is claimed, so bad debt recognized between a request becoming claimable and its claim lowers the assets paid per share.
+- **Accepted:** ERC-7540 claims, like ERC-4626, carry no minimum or maximum and expect external callers to manage lower returns.
+- **Mitigation:** Callers that need a bound check the returned `assets` or `shares` in their own contract, or through an ERC-7540 operator contract, and revert when the outcome is not acceptable.
 
 #### Many redemption requests can make aggregate claims expensive
 

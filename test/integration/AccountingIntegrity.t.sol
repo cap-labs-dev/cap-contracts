@@ -1403,7 +1403,7 @@ contract AccountingIntegrityTest is CapDeployer {
         market.setUnderwriterRate(capConfig.defaultUnderwriterRate);
         // let the collateral-backed limit bind rather than the flat cap
         _setMaxCapitalOn(market, tranche, type(uint256).max);
-        market.setLoanToValue(capConfig.defaultLiquidationThreshold - capConfig.defaultBuffer);
+        market.setLoanToValue(market.liquidationThreshold() - market.buffer());
         _fundTranche(tranche, alice, 10_000e18);
     }
 
@@ -1676,49 +1676,18 @@ contract AccountingIntegrityTest is CapDeployer {
         assertEq(uw.debt(b.tranche0Addr), 0, "and the recorded debt went with it");
     }
 
-    /// @dev `initialize` accepted a liquidation bonus `setLiquidationBonus` would refuse and an
-    /// inverted multiplier band. The band has no setter at all, so an inverted one left
-    /// {IBaseMarket-setMarketMultiplier} unsatisfiable with nothing able to repair it.
+    /// @dev `initialize` accepted an inverted multiplier band. The band has no setter at all, so an
+    /// inverted one left {IBaseMarket-setMarketMultiplier} unsatisfiable with nothing able to repair it.
     function test_irmInitRejectsWhatTheSettersReject() public {
         InterestRateModel impl = new InterestRateModel();
-
-        vm.expectRevert(IInterestRateModel.InvalidLiquidationBonus.selector);
-        _deployProxy(
-            address(impl),
-            abi.encodeCall(
-                InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    1e27,
-                    2e27,
-                    1e27,
-                    0.2e27,
-                    1 hours,
-                    0.8e27,
-                    0.1e27,
-                    1.25e27
-                )
-            )
-        );
+        IInterestRateModel.Slopes memory slopes;
 
         vm.expectRevert(IInterestRateModel.InvalidMultiplier.selector);
         _deployProxy(
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    2e27,
-                    1e27,
-                    1e27,
-                    0.05e27,
-                    1 hours,
-                    0.8e27,
-                    0.1e27,
-                    1.25e27
-                )
+                (address(accessManager), address(stablecoin), 2e27, 1e27, 1e27, 1 hours, 0.1e27, 1.25e27, slopes)
             )
         );
 
@@ -1729,7 +1698,7 @@ contract AccountingIntegrityTest is CapDeployer {
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (address(accessManager), address(stablecoin), 1e27, 2e27, 1e27, 0.05e27, 0, 0.8e27, 0.1e27, 1.25e27)
+                (address(accessManager), address(stablecoin), 1e27, 2e27, 1e27, 0, 0.1e27, 1.25e27, slopes)
             )
         );
 
@@ -1738,38 +1707,7 @@ contract AccountingIntegrityTest is CapDeployer {
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    1e27,
-                    2e27,
-                    1e27,
-                    0.05e27,
-                    8 days,
-                    0.8e27,
-                    0.1e27,
-                    1.25e27
-                )
-            )
-        );
-
-        vm.expectRevert(IInterestRateModel.InvalidLiquidationThreshold.selector);
-        _deployProxy(
-            address(impl),
-            abi.encodeCall(
-                InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    1e27,
-                    2e27,
-                    1e27,
-                    0.05e27,
-                    1 hours,
-                    1e27 + 1,
-                    0.1e27,
-                    1.25e27
-                )
+                (address(accessManager), address(stablecoin), 1e27, 2e27, 1e27, 8 days, 0.1e27, 1.25e27, slopes)
             )
         );
 
@@ -1778,18 +1716,7 @@ contract AccountingIntegrityTest is CapDeployer {
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    1e27,
-                    2e27,
-                    1e27,
-                    0.05e27,
-                    1 hours,
-                    0.1e27,
-                    0.1e27,
-                    1.25e27
-                )
+                (address(accessManager), address(stablecoin), 1e27, 2e27, 1e27, 1 hours, 1e27, 1.25e27, slopes)
             )
         );
 
@@ -1798,18 +1725,7 @@ contract AccountingIntegrityTest is CapDeployer {
             address(impl),
             abi.encodeCall(
                 InterestRateModel.initialize,
-                (
-                    address(accessManager),
-                    address(stablecoin),
-                    1e27,
-                    2e27,
-                    1e27,
-                    0.05e27,
-                    1 hours,
-                    0.8e27,
-                    0.1e27,
-                    1.24e27
-                )
+                (address(accessManager), address(stablecoin), 1e27, 2e27, 1e27, 1 hours, 0.1e27, 1.24e27, slopes)
             )
         );
     }
