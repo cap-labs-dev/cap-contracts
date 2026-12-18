@@ -379,21 +379,49 @@ contract InterestRateModelTest is BaseTest {
         assertEq(irm.termMultiplier(2e27), 1e27, "flat beyond the maximum term");
     }
 
+    /// @dev The multiplier is one ray plus the slope, so a 9e27 slope is the 10x maximum. The curve is
+    /// lowered first so the rate ceiling does not bind: 0.45 * 2 * (1 + 9) + 1 = 10.
     function test_setTermMultiplierSlope_aboveMaximum_reverts() public {
-        vm.expectRevert(IInterestRateModel.InvalidMultiplier.selector);
-        irm.setTermMultiplierSlope(10e27 + 1);
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 0, slope0: 0.45e27, slope1: 0, kink: 0.8e27 }));
 
-        irm.setTermMultiplierSlope(10e27);
-        assertEq(irm.termMultiplierSlope(), 10e27);
+        vm.expectRevert(IInterestRateModel.InvalidMultiplier.selector);
+        irm.setTermMultiplierSlope(9e27 + 1);
+
+        irm.setTermMultiplierSlope(9e27);
+        assertEq(irm.termMultiplierSlope(), 9e27);
+        assertEq(irm.termMultiplier(0), 10e27, "at most 10x");
     }
 
+    /// @dev The fixture has a 2x maximum market multiplier, a 100% maximum underwriter rate and no term
+    /// slope, so a loan reaches 1000% when the curve tops out at 450%: 4.5 * 2 + 1 = 10.
     function test_setLiquiditySlopes_aboveMaximumRate_reverts() public {
+        assertEq(irm.maximumMarketMultiplier(), 2e27);
+        assertEq(irm.maximumUnderwriterRate(), 1e27);
         vm.expectRevert(IInterestRateModel.InvalidSlopes.selector);
-        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 1e27, slope0: 4e27, slope1: 5e27 + 1, kink: 0.8e27 }));
+        irm.setLiquiditySlopes(
+            IInterestRateModel.Slopes({ base: 0.5e27, slope0: 2e27, slope1: 2e27 + 1e9, kink: 0.8e27 })
+        );
 
-        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 1e27, slope0: 4e27, slope1: 5e27, kink: 0.8e27 }));
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 0.5e27, slope0: 2e27, slope1: 2e27, kink: 0.8e27 }));
         (,, uint256 slope1,) = irm.liquiditySlopes();
-        assertEq(slope1, 5e27);
+        assertEq(slope1, 2e27);
+    }
+
+    /// @dev A fixed loan's rate, the curve top times the market and term multipliers plus the underwriter
+    /// rate, stays within 1000% whichever is set last: 0.45 * 2 * (1 + 9) + 1 = 10, and
+    /// 2.25 * 2 * (1 + 1) + 1 = 10
+    function test_rateCeilingCoversMarketAndTermMultipliers() public {
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 0, slope0: 0.45e27, slope1: 0, kink: 0.8e27 }));
+        irm.setTermMultiplierSlope(9e27);
+
+        vm.expectRevert(IInterestRateModel.InvalidSlopes.selector);
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 0, slope0: 0.45e27 + 1e9, slope1: 0, kink: 0.8e27 }));
+
+        irm.setTermMultiplierSlope(0);
+        irm.setLiquiditySlopes(IInterestRateModel.Slopes({ base: 0, slope0: 2.25e27, slope1: 0, kink: 0.8e27 }));
+        irm.setTermMultiplierSlope(1e27);
+        vm.expectRevert(IInterestRateModel.InvalidSlopes.selector);
+        irm.setTermMultiplierSlope(1e27 + 1e9);
     }
 
     function test_termMultiplier_defaultsToOneRay() public view {
