@@ -122,9 +122,13 @@ interface IBaseMarket {
     /// @param buffer The new buffer in ray decimals
     event SetBuffer(uint256 buffer);
 
-    /// @notice The defaulted debt was set
-    /// @param amount The defaulted debt, in stablecoin units (18 decimals)
-    event SetDefaultedDebt(uint256 amount);
+    /// @notice The defaulted debt was increased
+    /// @param amount The defaulted debt added, in stablecoin units (18 decimals)
+    event IncreaseDefaulted(uint256 amount);
+
+    /// @notice The defaulted debt was reduced
+    /// @param amount The debt cleared, in stablecoin units (18 decimals)
+    event ReduceDefaulted(uint256 amount);
 
     /// @notice Emitted when the target health is updated
     /// @param targetHealth The new target health in ray decimals
@@ -176,13 +180,20 @@ interface IBaseMarket {
     /// @param buffer The new buffer in ray decimals
     function setBuffer(uint256 buffer) external;
 
-    /// @notice Mark debt the borrower has declared it cannot repay
-    /// @dev Guardian only; capped at {totalDebt}, and zero clears it. While non-zero, up to this amount can
+    /// @notice Add debt the borrower has declared it cannot repay to the defaulted debt
+    /// @dev Guardian only; the total is capped at {totalDebt}. While non-zero, up to the defaulted debt can
     /// be liquidated whatever the market's health, every listed tranche's exits are locked, borrowing and
     /// extensions revert {Defaulted}, and repayments are limited to the debt above it. Liquidations and
-    /// write-offs reduce it by the debt they clear, and everything unlocks once it reaches zero.
-    /// @param amount The defaulted debt, in stablecoin units (18 decimals)
-    function setDefaultedDebt(uint256 amount) external;
+    /// write-offs reduce it by the debt they clear, and everything unlocks once it reaches zero. The change
+    /// is relative, so a liquidation that executes first is never restored.
+    /// @param amount The newly defaulted debt, in stablecoin units (18 decimals)
+    function increaseDefaultedDebt(uint256 amount) external;
+
+    /// @notice Remove debt from the defaulted debt without liquidating it
+    /// @dev Guardian only; an amount above the defaulted debt clears it rather than underflowing, so
+    /// `type(uint256).max` clears it. Relative for the same reason as {increaseDefaultedDebt}.
+    /// @param amount The defaulted debt to remove, in stablecoin units (18 decimals)
+    function decreaseDefaultedDebt(uint256 amount) external;
 
     /// @notice Get the defaulted debt
     /// @return amount The defaulted debt not yet liquidated or written off, in stablecoin units (18 decimals)

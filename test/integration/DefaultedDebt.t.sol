@@ -30,25 +30,54 @@ contract DefaultedDebtTest is CapDeployer {
         market.borrow(defaultBorrower, 200e18);
     }
 
-    function test_setDefaultedDebt_onlyGuardianAndCappedAtDebt() public {
+    function test_defaultedDebt_onlyGuardianAndCappedAtDebt() public {
         address stranger = makeAddr("stranger");
-        vm.prank(stranger);
+        vm.startPrank(stranger);
         vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
-        market.setDefaultedDebt(1);
+        market.increaseDefaultedDebt(1);
+        vm.expectRevert(abi.encodeWithSelector(IAccessManaged.AccessManagedUnauthorized.selector, stranger));
+        market.decreaseDefaultedDebt(1);
+        vm.stopPrank();
 
-        market.setDefaultedDebt(type(uint256).max);
+        market.increaseDefaultedDebt(type(uint256).max);
         assertEq(market.defaultedDebt(), market.totalDebt(), "capped at total debt");
-        market.setDefaultedDebt(100e18);
+        market.decreaseDefaultedDebt(market.totalDebt() - 100e18);
         assertEq(market.defaultedDebt(), 100e18);
-        market.setDefaultedDebt(0);
-        assertEq(market.defaultedDebt(), 0, "zero clears it");
+        market.increaseDefaultedDebt(20e18);
+        assertEq(market.defaultedDebt(), 120e18, "adds to the outstanding default");
+        market.increaseDefaultedDebt(type(uint256).max);
+        assertEq(market.defaultedDebt(), market.totalDebt(), "a later increase is capped too");
+        market.decreaseDefaultedDebt(type(uint256).max);
+        assertEq(market.defaultedDebt(), 0, "does not underflow");
+    }
+
+    function test_decreaseDefaultedDebt_removesTheAmountWithoutUnderflow() public {
+        market.increaseDefaultedDebt(100e18);
+        market.decreaseDefaultedDebt(30e18);
+        assertEq(market.defaultedDebt(), 70e18, "removes the amount");
+        market.decreaseDefaultedDebt(150e18);
+        assertEq(market.defaultedDebt(), 0, "does not underflow");
+    }
+
+    /// @dev A second default declared after a partial liquidation of the first must not restore it
+    function test_aSecondDefaultDoesNotRestoreALiquidatedFirst() public {
+        market.increaseDefaultedDebt(100e18);
+
+        // the liquidator clears 40 of the first default before the guardian's second declaration lands
+        _mintStable(defaultLiquidator, 40e18);
+        vm.prank(defaultLiquidator);
+        market.liquidate(defaultLiquidator, 40e18);
+        assertEq(market.defaultedDebt(), 60e18);
+
+        market.increaseDefaultedDebt(30e18);
+        assertEq(market.defaultedDebt(), 90e18, "the remaining 60 plus the new 30");
     }
 
     function test_defaultedDebtIsLiquidatableWhileHealthy() public {
         assertGe(market.healthiness(), 1e27, "healthy");
         assertEq(market.maxLiquidatable(), 0);
 
-        market.setDefaultedDebt(100e18);
+        market.increaseDefaultedDebt(100e18);
         assertEq(market.maxLiquidatable(), 100e18, "the default alone is liquidatable");
 
         _mintStable(defaultLiquidator, 150e18);
@@ -70,7 +99,7 @@ contract DefaultedDebtTest is CapDeployer {
     function test_defaultedDebtLocksExitsAndBorrowing() public {
         assertEq(Tranche(senior).unlockedSupply(), Tranche(senior).totalSupply(), "senior free before");
 
-        market.setDefaultedDebt(100e18);
+        market.increaseDefaultedDebt(100e18);
         assertEq(market.lockedValue(senior), Tranche(senior).totalCapital(), "every listed tranche is held");
         assertEq(Tranche(senior).unlockedSupply(), 0);
         assertEq(Tranche(junior).unlockedSupply(), 0);
@@ -79,7 +108,7 @@ contract DefaultedDebtTest is CapDeployer {
         vm.expectRevert(IBaseMarket.Defaulted.selector);
         market.borrow(defaultBorrower, 1e18);
 
-        market.setDefaultedDebt(0);
+        market.decreaseDefaultedDebt(type(uint256).max);
         assertEq(Tranche(senior).unlockedSupply(), Tranche(senior).totalSupply(), "released once cleared");
     }
 
@@ -87,17 +116,17 @@ contract DefaultedDebtTest is CapDeployer {
         uint256[] memory weights = new uint256[](1);
         weights[0] = 1e27;
 
-        market.setDefaultedDebt(100e18);
+        market.increaseDefaultedDebt(100e18);
         vm.expectRevert(IBaseMarket.Defaulted.selector);
         market.removeTranche(junior, weights);
 
-        market.setDefaultedDebt(0);
+        market.decreaseDefaultedDebt(type(uint256).max);
         market.removeTranche(junior, weights);
         assertEq(market.lockedValue(junior), 0, "released once the default is cleared");
     }
 
     function test_onlyTheDebtAboveTheDefaultCanBeRepaid() public {
-        market.setDefaultedDebt(150e18);
+        market.increaseDefaultedDebt(150e18);
 
         vm.startPrank(defaultBorrower);
         assertEq(market.repay(type(uint256).max), 50e18, "repays down to the defaulted debt");
@@ -111,7 +140,7 @@ contract DefaultedDebtTest is CapDeployer {
     }
 
     function test_writeOffClearsTheUnrecoverableDefault() public {
-        market.setDefaultedDebt(200e18);
+        market.increaseDefaultedDebt(200e18);
         // 2,000 tokens at $0.05 back only $100 of the $200 debt
         _setPrice(address(collateral), 0.05e18);
 
@@ -138,7 +167,7 @@ contract DefaultedDebtTest is CapDeployer {
         (uint256 id,) = fixedMarket.borrow(defaultBorrower, 100e18, 7 days, type(uint256).max);
 
         uint256 defaulted = fixedMarket.totalDebt() - 50e18;
-        fixedMarket.setDefaultedDebt(defaulted);
+        fixedMarket.increaseDefaultedDebt(defaulted);
         vm.startPrank(defaultBorrower);
         vm.expectRevert(IBaseMarket.Defaulted.selector);
         fixedMarket.extend(id, 1 days, type(uint256).max);
