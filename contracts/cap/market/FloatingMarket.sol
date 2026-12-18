@@ -82,7 +82,7 @@ contract FloatingMarket layout at erc7201("cap.storage.FloatingMarket") is IFloa
     function repay(uint256 amount) external nonReentrant returns (uint256 repaid) {
         _chargePremium();
         uint256 debt = totalDebt();
-        (scaledDebt, repaid) = _repayWithin(debt, _debtCheck(_repayable(debt), amount));
+        (scaledDebt, repaid) = _repayWithin(debt, _debtCheck(_repayable(debt), amount), false);
         _repay(repaid);
     }
 
@@ -96,8 +96,11 @@ contract FloatingMarket layout at erc7201("cap.storage.FloatingMarket") is IFloa
         _chargePremium();
         uint256 debt = totalDebt();
         (uint256 liquidatable, uint256[] memory perDebts) = _checkLiquidation(debt);
-        (uint256 remainingScaled, uint256 cleared) = _repayWithin(debt, Math.min(amount, liquidatable));
-        (repaid, valueSlashed) = _liquidate(recipient, cleared, liquidatable, perDebts);
+        uint256 requested = Math.min(amount, liquidatable);
+        uint256 defaulted = defaultedDebt();
+        bool clearsDefault = defaulted > 0 && requested >= defaulted;
+        (uint256 remainingScaled, uint256 cleared) = _repayWithin(debt, requested, clearsDefault);
+        (repaid, valueSlashed) = _liquidate(recipient, cleared, clearsDefault ? cleared : liquidatable, perDebts);
         scaledDebt = remainingScaled;
     }
 
@@ -110,7 +113,7 @@ contract FloatingMarket layout at erc7201("cap.storage.FloatingMarket") is IFloa
     function writeOff() external restricted nonReentrant returns (uint256 amount) {
         _chargePremium();
         uint256 debt = totalDebt();
-        (uint256 remainingScaled, uint256 cleared) = _repayWithin(debt, unrecoverableDebt());
+        (uint256 remainingScaled, uint256 cleared) = _repayWithin(debt, unrecoverableDebt(), false);
         amount = cleared;
         // record against the pre-write-off debt, since {_writeOff} bounds itself by
         // {unrecoverableDebt} and that would read as nothing once scaledDebt has moved
@@ -163,16 +166,32 @@ contract FloatingMarket layout at erc7201("cap.storage.FloatingMarket") is IFloa
         if (minted == 0) revert InvalidScaledAmount();
     }
 
-    /// @dev The largest representable drop in {totalDebt} that does not exceed `requested`.
-    function _repayWithin(uint256 debt, uint256 requested) private view returns (uint256 newScaled, uint256 burned) {
+    /// @dev A representable drop in {totalDebt} near `requested`. Debt only drops in steps of about
+    /// `index / RAY` wei: rounding down gives the largest drop at most `requested`, rounding up the
+    /// smallest drop at least `requested`. Liquidations round up when they cover the whole defaulted
+    /// debt, so rounding never leaves part of it behind. Half-up `rayMul` can value a balance one wei
+    /// either side of the exact product, so the neighbouring balance is checked; since idx >= RAY, one
+    /// adjustment suffices.
+    /// @param debt The outstanding debt in stablecoin units (18 decimals)
+    /// @param requested The drop asked for, in stablecoin units (18 decimals)
+    /// @param roundUp Whether to round the drop up instead of down
+    function _repayWithin(uint256 debt, uint256 requested, bool roundUp)
+        private
+        view
+        returns (uint256 newScaled, uint256 burned)
+    {
         if (requested == 0) return (scaledDebt, 0);
         if (requested >= debt) return (0, debt);
 
         uint256 idx = index();
         uint256 targetDebt = debt - requested;
-        newScaled = Math.mulDiv(targetDebt, WadRayMath.RAY, idx, Math.Rounding.Ceil);
-        // Half-up rounding may admit one less scaled unit. Since idx >= RAY, one check suffices.
-        if (newScaled > 0 && (newScaled - 1).rayMul(idx) >= targetDebt) --newScaled;
+        if (roundUp) {
+            newScaled = Math.mulDiv(targetDebt, WadRayMath.RAY, idx);
+            if ((newScaled + 1).rayMul(idx) <= targetDebt) ++newScaled;
+        } else {
+            newScaled = Math.mulDiv(targetDebt, WadRayMath.RAY, idx, Math.Rounding.Ceil);
+            if (newScaled > 0 && (newScaled - 1).rayMul(idx) >= targetDebt) --newScaled;
+        }
         burned = debt - newScaled.rayMul(idx);
         if (burned == 0) revert InvalidScaledAmount();
     }
