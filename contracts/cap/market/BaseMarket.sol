@@ -521,8 +521,9 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     /// @dev Record at most the pre-write-off shortfall as bad debt. The market must already be
     /// unhealthy; positive {unrecoverableDebt} alone does not permit writing off a healthy market.
     /// Callers then reduce their debt without slashing collateral. The remaining debt may be
-    /// healthy, blocking liquidation while health stays at or above one ray. No borrowing pause
-    /// is imposed; future draws remain subject to {creditLimit}.
+    /// healthy, blocking liquidation while health stays at or above one ray unless defaulted debt
+    /// remains. No borrowing pause is imposed beyond {Defaulted}; future draws remain subject to
+    /// {creditLimit}.
     /// @param amount The amount of debt to write off
     function _writeOff(uint256 amount) internal {
         BaseMarketStorage storage $ = _getBaseMarketStorage();

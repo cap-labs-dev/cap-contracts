@@ -52,7 +52,7 @@ interface IBaseMarket {
     /// @notice The address is the zero address
     error ZeroAddress();
 
-    /// @notice The market is healthy and cannot be liquidated
+    /// @notice The market is healthy and has no defaulted debt, so it cannot be liquidated
     error Healthy();
 
     /// @notice The market has defaulted debt outstanding
@@ -101,7 +101,7 @@ interface IBaseMarket {
     /// @param amount The amount repaid, in stablecoin units (18 decimals)
     event Repay(address caller, uint256 amount);
 
-    /// @notice Emitted when an unhealthy position is liquidated
+    /// @notice Emitted when debt is liquidated, because the market is unhealthy or has defaulted debt
     /// @param caller The address initiating the liquidation
     /// @param recipient The address receiving slashed collateral
     /// @param repaid The amount of debt repaid, in stablecoin units (18 decimals)
@@ -185,7 +185,8 @@ interface IBaseMarket {
     /// be liquidated whatever the market's health, every listed tranche's exits are locked, borrowing and
     /// extensions revert {Defaulted}, and repayments are limited to the debt above it. Liquidations and
     /// write-offs reduce it by the debt they clear, and everything unlocks once it reaches zero. The change
-    /// is relative, so a liquidation that executes first is never restored.
+    /// is relative, so a liquidation that executes first is never restored. The defaulted debt does not
+    /// grow: premium keeps accruing on the market's debt and stays repayable above it.
     /// @param amount The newly defaulted debt, in stablecoin units (18 decimals)
     function increaseDefaultedDebt(uint256 amount) external;
 
