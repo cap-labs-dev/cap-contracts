@@ -88,7 +88,8 @@ contract RoleTableTest is CapDeployer {
         // the guardian tightens risk and recognises losses
         _expectRole(market, IBaseMarket.setBuffer.selector, CapRoles.GUARDIAN, "setBuffer");
         _expectRole(market, IFloatingMarket.writeOff.selector, CapRoles.GUARDIAN, "writeOff");
-        _expectRole(market, IBaseMarket.setDefaultedDebt.selector, CapRoles.GUARDIAN, "setDefaultedDebt");
+        _expectRole(market, IBaseMarket.increaseDefaultedDebt.selector, CapRoles.GUARDIAN, "increaseDefaultedDebt");
+        _expectRole(market, IBaseMarket.decreaseDefaultedDebt.selector, CapRoles.GUARDIAN, "decreaseDefaultedDebt");
 
         _expectRole(market, IFloatingMarket.liquidate.selector, CapRoles.LIQUIDATOR, "liquidate");
 

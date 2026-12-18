@@ -126,10 +126,13 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
     }
 
     /// @inheritdoc IBaseMarket
-    function setDefaultedDebt(uint256 amount) external restricted nonReentrant {
-        amount = Math.min(amount, totalDebt());
-        _getBaseMarketStorage().defaultedDebt = amount;
-        emit SetDefaultedDebt(amount);
+    function increaseDefaultedDebt(uint256 amount) external restricted nonReentrant {
+        _increaseDefaulted(_getBaseMarketStorage(), amount);
+    }
+
+    /// @inheritdoc IBaseMarket
+    function decreaseDefaultedDebt(uint256 amount) external restricted nonReentrant {
+        _reduceDefaulted(_getBaseMarketStorage(), amount);
     }
 
     /// @inheritdoc IBaseMarket
@@ -446,12 +449,26 @@ abstract contract BaseMarket is IBaseMarket, AccessManagedUpgradeable, Reentranc
         return Math.min(defaulted, recoverableDebt());
     }
 
+    /// @dev Increase the defaulted debt, capped so it never exceeds {totalDebt}
+    /// @param $ The market storage
+    /// @param amount The newly defaulted debt, in stablecoin units (18 decimals)
+    function _increaseDefaulted(BaseMarketStorage storage $, uint256 amount) private {
+        uint256 remaining = totalDebt() - $.defaultedDebt;
+        if (amount > remaining) amount = remaining;
+        if (amount == 0) return;
+        $.defaultedDebt += amount;
+        emit IncreaseDefaulted(amount);
+    }
+
     /// @dev Reduce the defaulted debt by debt that has been liquidated or written off
     /// @param $ The market storage
     /// @param amount The debt cleared, in stablecoin units (18 decimals)
     function _reduceDefaulted(BaseMarketStorage storage $, uint256 amount) private {
         uint256 defaulted = $.defaultedDebt;
-        if (defaulted > 0) $.defaultedDebt = defaulted - Math.min(defaulted, amount);
+        if (amount > defaulted) amount = defaulted;
+        if (amount == 0) return;
+        $.defaultedDebt = defaulted - amount;
+        emit ReduceDefaulted(amount);
     }
 
     /// @dev Debt the borrower may repay, leaving the defaulted debt for liquidation or write-off
