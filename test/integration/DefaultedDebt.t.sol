@@ -73,6 +73,94 @@ contract DefaultedDebtTest is CapDeployer {
         assertEq(market.defaultedDebt(), 90e18, "the remaining 60 plus the new 30");
     }
 
+    /// @dev Once premium has accrued, the scaled balance can only drop in steps of the index, so a
+    /// liquidation of exactly the defaulted debt rounds up to clear it rather than leave a wei. Without
+    /// rounding up, this default is repaid as 100e18 + 5 and a wei stays marked.
+    function test_roundingRemainderDoesNotKeepTheDefaultOpen() public {
+        vm.warp(block.timestamp + 97 days + 13 hours + 7 seconds);
+        market.chargePremium();
+        market.increaseDefaultedDebt(100e18 + 6);
+
+        _mintStable(defaultLiquidator, 200e18);
+        uint256 debtBefore = market.totalDebt();
+        vm.prank(defaultLiquidator);
+        (uint256 repaid,) = market.liquidate(defaultLiquidator, type(uint256).max);
+
+        assertGe(repaid, 100e18 + 6, "the whole default is repaid");
+        assertLe(repaid, 100e18 + 6 + 1, "by less than one index step more");
+        assertEq(market.totalDebt(), debtBefore - repaid, "the debt drops by what was paid");
+        assertEq(market.defaultedDebt(), 0, "no remainder left marked");
+        assertEq(Tranche(senior).unlockedSupply(), Tranche(senior).totalSupply(), "released once cleared");
+        vm.prank(defaultBorrower);
+        market.borrow(defaultBorrower, 1e18);
+    }
+
+    /// @dev A liquidation that deliberately stops one wei short leaves a wei that is still liquidatable
+    function test_partialLiquidationCannotStrandADefaultedWei() public {
+        vm.warp(block.timestamp + 97 days);
+        market.chargePremium();
+        _mintStable(defaultLiquidator, 2000e18);
+        for (uint256 i; i < 40; ++i) {
+            uint256 snap = vm.snapshotState();
+            market.increaseDefaultedDebt(100e18 + i);
+            vm.startPrank(defaultLiquidator);
+            market.liquidate(defaultLiquidator, 100e18 + i - 1);
+            uint256 left = market.defaultedDebt();
+            if (left > 0) {
+                uint256 debtBefore = market.totalDebt();
+                (uint256 repaid,) = market.liquidate(defaultLiquidator, type(uint256).max);
+                assertEq(market.totalDebt(), debtBefore - repaid);
+                assertLe(repaid, left + 1, "overpays by less than one index step");
+            }
+            vm.stopPrank();
+            assertEq(market.defaultedDebt(), 0, "the last wei can always be liquidated");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @dev Clearing a default rounds up to the smallest representable drop that covers it: exact
+    /// whenever a repayment of the same amount is exact, otherwise less than one index step more
+    function test_clearingADefaultRoundsUpToTheNearestStep() public {
+        vm.warp(block.timestamp + 97 days);
+        market.chargePremium();
+        _mintStable(defaultLiquidator, 2000e18);
+        for (uint256 i; i < 40; ++i) {
+            uint256 snap = vm.snapshotState();
+            vm.prank(defaultBorrower);
+            bool exact = market.repay(100e18 + i) == 100e18 + i;
+            vm.revertToState(snap);
+
+            market.increaseDefaultedDebt(100e18 + i);
+            vm.prank(defaultLiquidator);
+            (uint256 repaid,) = market.liquidate(defaultLiquidator, 100e18 + i);
+            if (exact) assertEq(repaid, 100e18 + i, "exact when the amount is representable");
+            else assertEq(repaid, 100e18 + i + 1, "otherwise one wei more");
+            assertEq(market.defaultedDebt(), 0, "the default is cleared");
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @dev A default covering the whole debt is cleared exactly, and one just short of it never
+    /// rounds the debt below zero
+    function test_defaultOfTheWholeDebtClearsWithoutUnderflow() public {
+        vm.warp(block.timestamp + 97 days);
+        market.chargePremium();
+        _mintStable(defaultLiquidator, 10_000e18);
+        for (uint256 i; i < 4; ++i) {
+            uint256 snap = vm.snapshotState();
+            uint256 debtBefore = market.totalDebt();
+            market.increaseDefaultedDebt(debtBefore - i);
+            vm.prank(defaultLiquidator);
+            (uint256 repaid,) = market.liquidate(defaultLiquidator, type(uint256).max);
+            assertGe(repaid, debtBefore - i, "the whole default is repaid");
+            assertLe(repaid, debtBefore, "never more than the debt");
+            assertEq(market.totalDebt(), debtBefore - repaid, "the debt drops by what was paid");
+            assertEq(market.defaultedDebt(), 0, "the default is cleared");
+            if (i == 0) assertEq(market.totalDebt(), 0, "a whole-debt default repays everything");
+            vm.revertToState(snap);
+        }
+    }
+
     function test_defaultedDebtIsLiquidatableWhileHealthy() public {
         assertGe(market.healthiness(), 1e27, "healthy");
         assertEq(market.maxLiquidatable(), 0);

@@ -44,6 +44,8 @@ interface IFloatingMarket is IBaseMarket {
     /// No minimum output is enforced: the waterfall picks the tokens, an earlier liquidation can
     /// shrink `repaid`, and value is measured at the oracle. Liquidators must check the returned
     /// `repaid` and `valueSlashed`, and the tokens received, in their own contract.
+    /// A liquidation that clears the whole defaulted debt rounds up, so `repaid` can exceed `amount`
+    /// by up to one index step (about `index / RAY` wei); liquidators should hold that much extra cUSD.
     /// @param recipient The recipient of the liquidated assets
     /// @param amount The amount of assets to liquidate, in stablecoin units (18 decimals)
     /// @return repaid The actual amount of assets repaid, in stablecoin units (18 decimals)
