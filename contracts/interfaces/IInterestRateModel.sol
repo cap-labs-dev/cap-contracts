@@ -147,13 +147,15 @@ interface IInterestRateModel {
     function updateLiquidityRate() external;
 
     /// @notice Set the liquidity slopes
-    /// @param slopes The rate curve in ray decimals. The kink must not exceed one ray and
-    /// `base + slope0 + slope1` must not exceed 10e27.
+    /// @param slopes The rate curve in ray decimals. The kink must not exceed one ray. With
+    /// `top = (base + slope0 + slope1) * maximumMarketMultiplier`, `top * (1 + termMultiplierSlope) +
+    /// maximumUnderwriterRate` must not exceed 10e27, so no loan's rate can exceed 1000% per year.
     function setLiquiditySlopes(Slopes memory slopes) external;
 
     /// @notice Set the term multiplier slope
-    /// @param slope The excess over one ray at zero term, in ray decimals, at most 10e27. Zero makes the
-    /// multiplier flat.
+    /// @param slope The excess over one ray at zero term, in ray decimals, at most 9e27 so the term
+    /// multiplier stays at or below 10x. Zero makes the multiplier flat. Also bounded by the rate
+    /// ceiling in {setLiquiditySlopes}.
     function setTermMultiplierSlope(uint256 slope) external;
 
     /// @notice Set an asset's liquidation threshold and bonus

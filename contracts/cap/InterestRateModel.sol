@@ -160,7 +160,8 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
 
     /// @inheritdoc IInterestRateModel
     function setTermMultiplierSlope(uint256 _slope) external restricted {
-        if (_slope > MarketLimits.MAX_MULTIPLIER) revert InvalidMultiplier();
+        if (_slope > MarketLimits.MAX_MULTIPLIER - 1e27) revert InvalidMultiplier();
+        _requireRateCeiling(liquiditySlopes, _slope);
         termMultiplierSlope = _slope;
         emit SetTermMultiplierSlope(_slope);
     }
@@ -241,12 +242,22 @@ contract InterestRateModel layout at erc7201("cap.storage.InterestRateModel")
         emit SetAveragingPeriod(_averagingPeriod);
     }
 
-    /// @dev Shared with {initialize}. The kink must not exceed one ray, nor the maximum rate 10e27.
+    /// @dev {MarketLimits-MAX_RATE} bounds the rate a borrower actually pays: the top of the curve times the
+    /// largest market and term multipliers, plus the largest underwriter rate. The term multiplier is at
+    /// least one ray, so this also bounds floating loans, which pay no term multiplier.
+    /// @param _slopes The rate curve in ray decimals
+    /// @param _termSlope The term multiplier slope in ray decimals
+    function _requireRateCeiling(Slopes memory _slopes, uint256 _termSlope) internal view {
+        uint256 top = (_slopes.base + _slopes.slope0 + _slopes.slope1).rayMul(maximumMarketMultiplier);
+        if (top.rayMul(1e27 + _termSlope) + maximumUnderwriterRate > MarketLimits.MAX_RATE) revert InvalidSlopes();
+    }
+
+    /// @dev Shared with {initialize}. The kink must not exceed one ray, and the effective rate must not
+    /// exceed {MarketLimits-MAX_RATE}; see {_requireRateCeiling}.
     /// @param _slopes The rate curve in ray decimals
     function _setLiquiditySlopes(Slopes memory _slopes) internal {
-        if (_slopes.kink > 1e27 || _slopes.base + _slopes.slope0 + _slopes.slope1 > MarketLimits.MAX_RATE) {
-            revert InvalidSlopes();
-        }
+        if (_slopes.kink > 1e27) revert InvalidSlopes();
+        _requireRateCeiling(_slopes, termMultiplierSlope);
         liquiditySlopes = _slopes;
         emit SetLiquiditySlopes(_slopes);
     }
