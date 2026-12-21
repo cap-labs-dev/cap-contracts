@@ -14,14 +14,13 @@ interface IBaseMarket {
         uint256 weight;
     }
 
-    /// @custom:storage-location cap.storage.BaseMarket
+    /// @custom:storage-location erc7201:cap.storage.BaseMarket
     /// @param name The market name
     /// @param stablecoin The stablecoin address
     /// @param irm The interest rate model address
     /// @param targetHealth The target health in ray decimals
     /// @param loanToValue The loan-to-value ratio in ray decimals
     /// @param buffer The liquidation buffer in ray decimals
-    /// @param liquidationThreshold The liquidation threshold in ray decimals
     /// @param tranches The tranches and their weights
     /// @param registry The registry that deployed and configures the market
     /// @param marketMultiplier The liquidity-rate multiplier in ray decimals. Zero reads as one ray.
@@ -33,9 +32,9 @@ interface IBaseMarket {
         uint256 targetHealth;
         uint256 loanToValue;
         uint256 buffer;
-        uint256 liquidationThreshold;
         Tranche[] tranches;
         uint256 marketMultiplier;
+        uint256 defaultedDebt;
     }
 
     /// @notice The loan-to-value ratio exceeds the liquidation threshold minus buffer
@@ -43,9 +42,6 @@ interface IBaseMarket {
 
     /// @notice The buffer is below 10% or is not strictly below the liquidation threshold
     error InvalidBuffer();
-
-    /// @notice The liquidation threshold exceeds the maximum or is not above the buffer
-    error InvalidLiquidationThreshold();
 
     /// @notice The target health is below the minimum allowed value
     error InvalidTargetHealth();
@@ -56,8 +52,11 @@ interface IBaseMarket {
     /// @notice The address is the zero address
     error ZeroAddress();
 
-    /// @notice The market is healthy and cannot be liquidated
+    /// @notice The market is healthy and has no defaulted debt, so it cannot be liquidated
     error Healthy();
+
+    /// @notice The market has defaulted debt outstanding
+    error Defaulted();
 
     /// @notice The market has become unhealthy
     error Unhealthy();
@@ -102,7 +101,7 @@ interface IBaseMarket {
     /// @param amount The amount repaid, in stablecoin units (18 decimals)
     event Repay(address caller, uint256 amount);
 
-    /// @notice Emitted when an unhealthy position is liquidated
+    /// @notice Emitted when debt is liquidated, because the market is unhealthy or has defaulted debt
     /// @param caller The address initiating the liquidation
     /// @param recipient The address receiving slashed collateral
     /// @param repaid The amount of debt repaid, in stablecoin units (18 decimals)
@@ -123,9 +122,13 @@ interface IBaseMarket {
     /// @param buffer The new buffer in ray decimals
     event SetBuffer(uint256 buffer);
 
-    /// @notice Emitted when the liquidation threshold is updated
-    /// @param liquidationThreshold The new liquidation threshold in ray decimals
-    event SetLiquidationThreshold(uint256 liquidationThreshold);
+    /// @notice The defaulted debt was increased
+    /// @param amount The defaulted debt added, in stablecoin units (18 decimals)
+    event IncreaseDefaulted(uint256 amount);
+
+    /// @notice The defaulted debt was reduced
+    /// @param amount The debt cleared, in stablecoin units (18 decimals)
+    event ReduceDefaulted(uint256 amount);
 
     /// @notice Emitted when the target health is updated
     /// @param targetHealth The new target health in ray decimals
@@ -167,22 +170,47 @@ interface IBaseMarket {
     event ChargeProtocolFee(address indexed receiver, uint256 liquidityFee, uint256 underwriterFee);
 
     /// @notice Set the loan-to-value ratio
+    /// @dev `loanToValue + buffer` must not exceed {liquidationThreshold}.
     /// @param loanToValue The new loan-to-value ratio in ray decimals
     function setLoanToValue(uint256 loanToValue) external;
 
     /// @notice Set the liquidation buffer
-    /// @dev Must be at least 0.1e27 and strictly below {liquidationThreshold}. Credit capacity uses
-    /// `min(loanToValue, liquidationThreshold - buffer)`, so raising the buffer can tighten an existing LTV setting.
+    /// @dev Must be at least 0.1e27 and strictly below {liquidationThreshold}. Each tranche's credit uses
+    /// `min(loanToValue, assetThreshold - buffer)`, so raising the buffer can tighten an existing LTV setting.
     /// @param buffer The new buffer in ray decimals
     function setBuffer(uint256 buffer) external;
 
-    /// @notice Set the liquidation threshold
-    /// @param liquidationThreshold The new liquidation threshold in ray decimals
-    function setLiquidationThreshold(uint256 liquidationThreshold) external;
+    /// @notice Add debt the borrower has declared it cannot repay to the defaulted debt
+    /// @dev Guardian only; the total is capped at {totalDebt}. While non-zero, up to the defaulted debt can
+    /// be liquidated whatever the market's health, every listed tranche's exits are locked, borrowing and
+    /// extensions revert {Defaulted}, and repayments are limited to the debt above it. Liquidations and
+    /// write-offs reduce it by the debt they clear, and everything unlocks once it reaches zero. The change
+    /// is relative, so a liquidation that executes first is never restored. The defaulted debt does not
+    /// grow: premium keeps accruing on the market's debt and stays repayable above it.
+    /// @param amount The newly defaulted debt, in stablecoin units (18 decimals)
+    function increaseDefaultedDebt(uint256 amount) external;
+
+    /// @notice Remove debt from the defaulted debt without liquidating it
+    /// @dev Guardian only; an amount above the defaulted debt clears it rather than underflowing, so
+    /// `type(uint256).max` clears it. Relative for the same reason as {increaseDefaultedDebt}.
+    /// @param amount The defaulted debt to remove, in stablecoin units (18 decimals)
+    function decreaseDefaultedDebt(uint256 amount) external;
+
+    /// @notice Get the defaulted debt
+    /// @return amount The defaulted debt not yet liquidated or written off, in stablecoin units (18 decimals)
+    function defaultedDebt() external view returns (uint256 amount);
 
     /// @notice Set the target health
+    /// @dev Bounded to [1.25e27, 2e27].
     /// @param targetHealth The new target health in ray decimals
     function setTargetHealth(uint256 targetHealth) external;
+
+    /// @notice Hand the market's ownership to another role
+    /// @dev Market owner only, so AccessManager enforces the owner's execution delay. Forwards to
+    /// {IRegistry-setMarketOwnerRole}. Single step: a role the owner does not control locks them out
+    /// until Admin remaps it.
+    /// @param roleId The new market owner role id
+    function setOwnerRole(uint64 roleId) external;
 
     /// @notice Set the role permitted to borrow from the market
     /// @dev Must be a registry operator role, not PUBLIC.
@@ -192,8 +220,9 @@ interface IBaseMarket {
     /// @notice Add a junior tranche to this market and reweight the waterfall
     /// @dev Market owner only, so AccessManager enforces the owner's execution delay. Forwards to
     /// {IRegistry-createTranche}. `weights` covers the whole waterfall, including the new junior.
-    /// Reverts {TooManyTranches} at ten, {Unhealthy} if unhealthy after reweighting, and
-    /// {IOracle-PriceError} if the asset has no price.
+    /// Reverts {TooManyTranches} at ten, {Unhealthy} if unhealthy after reweighting,
+    /// {IOracle-PriceError} if the asset has no price, and {IRegistry-UnconfiguredAsset} if it has no
+    /// {IInterestRateModel-assetRisk}.
     /// @param asset The asset for the new tranche
     /// @param weights The resulting waterfall weights in ray decimals, last entry is the new tranche
     /// @param vestingPeriod The initial premium vesting time constant in seconds, from 1 through 1e27
@@ -203,11 +232,12 @@ interface IBaseMarket {
         returns (address tranche);
 
     /// @notice Remove a tranche from this market, reweight the rest, and retire it
-    /// @dev Market owner only. Reverts {InvalidTrancheCount} unless `weights` has one entry fewer
-    /// than the market has tranches, {TrancheNotSet} if `tranche` is not listed, {Unhealthy} if
-    /// unhealthy afterwards, and {Undercovered} if the remaining tranches, each counted up to its
-    /// {ITranche-maxCapital}, cannot back the debt at `LT - buffer`. The removed tranche is retired,
-    /// so it takes no further deposits, and its {lockedValue} is zero, so its holders can exit.
+    /// @dev Market owner only. Reverts {Defaulted} while {defaultedDebt} is non-zero,
+    /// {InvalidTrancheCount} unless `weights` has one entry fewer than the market has tranches,
+    /// {TrancheNotSet} if `tranche` is not listed, {Unhealthy} if unhealthy afterwards, and
+    /// {Undercovered} if the remaining tranches, each counted up to its {ITranche-maxCapital}, cannot
+    /// back the debt at their own `assetThreshold - buffer`. The removed tranche is retired, so it
+    /// takes no further deposits, and its {lockedValue} is zero, so its holders can exit.
     /// @param tranche The tranche to remove
     /// @param weights The remaining tranches' weights in ray decimals, in their current order
     function removeTranche(address tranche, uint256[] calldata weights) external;
@@ -258,6 +288,8 @@ interface IBaseMarket {
     function registry() external view returns (address);
 
     /// @notice Get the liquidation threshold in ray decimals
+    /// @dev Derived from the tranches' assets: each {IInterestRateModel-assetRisk} threshold weighted by the
+    /// tranche's {ITranche-totalCapital}. With no capital, the lowest threshold. Zero with no tranches.
     /// @return The liquidation threshold in ray decimals
     function liquidationThreshold() external view returns (uint256);
 
@@ -302,12 +334,14 @@ interface IBaseMarket {
     function utilization() external view returns (uint256 utilization);
 
     /// @notice Get the maximum liquidatable debt
-    /// @dev Uses one capital valuation to target {targetHealth}, capped at {recoverableDebt}.
+    /// @dev Uses one capital valuation to target {targetHealth}, capped at {recoverableDebt}. Walks the tranches
+    /// junior first, each at its asset's threshold and bonus, as liquidation slashes them. At least
+    /// {defaultedDebt}, also capped at {recoverableDebt}, whatever the market's health.
     /// @return liquidatable The maximum liquidatable debt, in stablecoin units (18 decimals)
     function maxLiquidatable() external view returns (uint256 liquidatable);
 
     /// @notice Get the debt that fully liquidating every tranche could still repay
-    /// @dev Collateral clears at `1 + liquidationBonus` per unit of debt.
+    /// @dev Each tranche's collateral clears at `1 + liquidationBonus` of its asset per unit of debt.
     /// @return recoverable The recoverable debt, in stablecoin units (18 decimals)
     function recoverableDebt() external view returns (uint256 recoverable);
 
@@ -318,8 +352,10 @@ interface IBaseMarket {
 
     /// @notice Get the capital a tranche must keep locked to back the market's debt
     /// @dev USD, 18 decimals, rounded up. Juniors lock first, each counted up to its
-    /// {ITranche-maxCapital}. Zero when the market has no debt or the tranche is not listed,
-    /// without consulting the oracle.
+    /// {ITranche-maxCapital} and backing debt at its asset's `threshold - buffer`. A tranche whose asset
+    /// threshold is at or below the buffer locks all of its capital, as does every listed tranche while
+    /// {defaultedDebt} is non-zero. Zero when the market has no debt or the tranche is not listed, without
+    /// consulting the oracle.
     /// @param tranche The tranche address
     /// @return value The locked capital value in USD (18 decimals)
     function lockedValue(address tranche) external view returns (uint256 value);
@@ -336,8 +372,8 @@ interface IBaseMarket {
     function availableCredit() external view returns (uint256 credit);
 
     /// @notice Get the credit limit
-    /// @dev Sum of each attached tranche's {ITranche-capitalLimit}, then `min(loanToValue, liquidationThreshold - buffer)`.
-    /// Lowering `liquidationThreshold` or raising `buffer` caps new credit even when the stored `loanToValue` is higher.
+    /// @dev Sum of each attached tranche's {ITranche-capitalLimit} at `min(loanToValue, assetThreshold - buffer)`.
+    /// Lowering an asset's threshold or raising `buffer` caps new credit even when the stored `loanToValue` is higher.
     /// @return limit The credit limit in USD (18 decimals)
     function creditLimit() external view returns (uint256 limit);
 }

@@ -7,7 +7,7 @@ import { IERC7540Operator } from "../interfaces/IERC7540Operator.sol";
 /// @author kexley
 /// @notice ERC7540 operator approvals for async redemption controllers
 contract ERC7540Operator is IERC7540Operator {
-    /// @custom:storage-location cap.storage.ERC7540Operator
+    /// @custom:storage-location erc7201:cap.storage.ERC7540Operator
     // forge-lint: disable-next-item(pascal-case-struct)
     struct ERC7540OperatorStorage {
         mapping(address => mapping(address => bool)) isOperator;

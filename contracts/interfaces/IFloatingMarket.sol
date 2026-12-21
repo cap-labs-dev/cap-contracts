@@ -25,7 +25,8 @@ interface IFloatingMarket is IBaseMarket {
     /// @notice Borrow assets from the market
     /// @dev `actualPrincipal` is the rise in {totalDebt} and is at most `principal`. Reverts
     /// {InvalidPrincipal} for zero, {InsufficientLiquidity} above {availableCredit} (including a
-    /// maximum draw with none left), and {InvalidScaledAmount} if the fill rounds to zero.
+    /// maximum draw with none left), {InvalidScaledAmount} if the fill rounds to zero, and
+    /// {IBaseMarket-Defaulted} while {IBaseMarket-defaultedDebt} is non-zero.
     /// @param recipient The recipient of the borrowed assets
     /// @param principal The principal amount of the borrowed assets, in stablecoin units (18 decimals), or
     /// `type(uint256).max` for the full {availableCredit}
@@ -33,14 +34,18 @@ interface IFloatingMarket is IBaseMarket {
     function borrow(address recipient, uint256 principal) external returns (uint256 actualPrincipal);
 
     /// @notice Repay assets to the market
-    /// @dev `type(uint256).max` clears in full
+    /// @dev `type(uint256).max` clears in full. Only the debt above {IBaseMarket-defaultedDebt} can be
+    /// repaid; the defaulted part is cleared by liquidation or write-off.
     /// @param amount The amount of assets to repay, in stablecoin units (18 decimals)
     /// @return repaid The actual amount of assets repaid, in stablecoin units (18 decimals)
     function repay(uint256 amount) external returns (uint256 repaid);
 
     /// @notice Liquidate assets from the market
-    /// @dev Reverts {Healthy} unless the market is unhealthy. Repayment is capped at
-    /// {maxLiquidatable}; a zero amount repays nothing.
+    /// @dev Reverts {Healthy} unless the market is unhealthy or has {IBaseMarket-defaultedDebt}, which
+    /// is liquidatable whatever the market's health. Repayment is capped at `amount` and
+    /// {maxLiquidatable}, except that a liquidation clearing the whole defaulted debt rounds up, so
+    /// `repaid` can exceed both by up to one index step (about `index / RAY` wei); liquidators should
+    /// hold that much extra cUSD. A zero amount repays nothing.
     /// No minimum output is enforced: the waterfall picks the tokens, an earlier liquidation can
     /// shrink `repaid`, and value is measured at the oracle. Liquidators must check the returned
     /// `repaid` and `valueSlashed`, and the tokens received, in their own contract.
@@ -61,7 +66,9 @@ interface IFloatingMarket is IBaseMarket {
     /// @notice Write off {unrecoverableDebt} as bad debt
     /// @dev The market must be unhealthy before the write-off. Clears the representable shortfall
     /// without slashing collateral. Remaining debt may be healthy, so continued liquidatability
-    /// is not guaranteed. Borrowing remains subject to {creditLimit}; the market is not paused.
+    /// is not guaranteed unless defaulted debt remains. Reduces {IBaseMarket-defaultedDebt} by the amount
+    /// written off. Borrowing remains subject to {creditLimit}, and reverts {IBaseMarket-Defaulted} while
+    /// defaulted debt remains; the market is not otherwise paused.
     /// @return amount The amount of debt written off, in stablecoin units (18 decimals)
     function writeOff() external returns (uint256 amount);
 

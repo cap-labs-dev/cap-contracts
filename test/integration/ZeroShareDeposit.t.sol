@@ -39,8 +39,8 @@ contract ZeroShareDepositTest is CapDeployer {
 
     function test_underwriterRejectsZeroQuoteBeforeAutoAllocation() public {
         Underwriter pool = _deployUnderwriter();
-        _fundUnderwriter(address(pool), supplier, 10_000);
-        _mintCollateral(address(pool), 10_000);
+        _fundUnderwriter(address(pool), supplier, 100_000);
+        _mintCollateral(address(pool), 100_000);
         pool.addTranche(address(tranche));
         _admitDepositor(address(tranche), address(pool));
         pool.setDefaultTranche(address(tranche));
@@ -53,8 +53,8 @@ contract ZeroShareDepositTest is CapDeployer {
         pool.mint(0, supplier);
         vm.stopPrank();
         assertEq(collateral.balanceOf(supplier), 3);
-        assertEq(pool.totalAssets(), 20_000);
-        assertEq(pool.totalSupply(), 10_000);
+        assertEq(pool.totalAssets(), 200_000);
+        assertEq(pool.totalSupply(), 100_000);
         assertEq(pool.totalDebt(), 0);
         assertEq(tranche.balanceOf(address(pool)), 0);
         vm.prank(supplier);
@@ -99,7 +99,7 @@ contract ZeroShareDepositTest is CapDeployer {
     /// instead of reverting or donating it to the tranche's holders.
     function test_underwriterHoldsDepositIdleWhenNestedTrancheQuoteIsZero() public {
         Underwriter pool = _deployUnderwriter();
-        _fundUnderwriter(address(pool), supplier, 10_000);
+        _fundUnderwriter(address(pool), supplier, 100_000);
         _mintCollateral(address(tranche), 100_000);
         pool.addTranche(address(tranche));
         _admitDepositor(address(tranche), address(pool));
@@ -109,8 +109,8 @@ contract ZeroShareDepositTest is CapDeployer {
         vm.prank(supplier);
         assertEq(pool.deposit(1, supplier), 1, "the pool still issues its own shares");
         assertEq(collateral.balanceOf(supplier), 0);
-        assertEq(collateral.balanceOf(address(pool)), 10_001, "held idle in the pool");
-        assertEq(pool.totalAssets(), 10_001);
+        assertEq(collateral.balanceOf(address(pool)), 100_001, "held idle in the pool");
+        assertEq(pool.totalAssets(), 100_001);
         assertEq(pool.totalDebt(), 0);
         assertEq(tranche.balanceOf(address(pool)), 0);
         assertEq(tranche.totalAssets(), 110_000, "nothing reaches the tranche");

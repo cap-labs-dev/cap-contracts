@@ -135,25 +135,12 @@ contract CheckRoles is Script, InfraSerializer {
             IInterestRateModel.setTermMultiplierSlope.selector,
             CapRoles.GOVERNOR
         );
-        _wired(
-            manager,
-            "IRM.setLiquidationBonus",
-            infra.irm,
-            IInterestRateModel.setLiquidationBonus.selector,
-            CapRoles.GOVERNOR
-        );
+        _wired(manager, "IRM.setAssetRisk", infra.irm, IInterestRateModel.setAssetRisk.selector, CapRoles.GOVERNOR);
         _wired(
             manager,
             "IRM.setAveragingPeriod",
             infra.irm,
             IInterestRateModel.setAveragingPeriod.selector,
-            CapRoles.GOVERNOR
-        );
-        _wired(
-            manager,
-            "IRM.setLiquidationThreshold",
-            infra.irm,
-            IInterestRateModel.setLiquidationThreshold.selector,
             CapRoles.GOVERNOR
         );
         _wired(manager, "IRM.setBuffer", infra.irm, IInterestRateModel.setBuffer.selector, CapRoles.GOVERNOR);
@@ -242,6 +229,7 @@ contract CheckRoles is Script, InfraSerializer {
             _wired(manager, "Market.setTrancheWeights", market, IBaseMarket.setTrancheWeights.selector, ownerRole);
             _wired(manager, "Market.setUnderwriterRate", market, IBaseMarket.setUnderwriterRate.selector, ownerRole);
             _wired(manager, "Market.createTranche", market, IBaseMarket.createTranche.selector, ownerRole);
+            _wired(manager, "Market.setOwnerRole", market, IBaseMarket.setOwnerRole.selector, ownerRole);
             _wired(manager, "Market.setTranches", market, IBaseMarket.setTranches.selector, CapRoles.REGISTRY);
             _wired(manager, "Market.setTargetHealth", market, IBaseMarket.setTargetHealth.selector, CapRoles.GOVERNOR);
             _wired(
@@ -252,15 +240,22 @@ contract CheckRoles is Script, InfraSerializer {
                 CapRoles.GOVERNOR
             );
             _wired(manager, "Market.setBuffer", market, IBaseMarket.setBuffer.selector, CapRoles.GUARDIAN);
-            _wired(
-                manager,
-                "Market.setLiquidationThreshold",
-                market,
-                IBaseMarket.setLiquidationThreshold.selector,
-                CapRoles.GUARDIAN
-            );
             _wired(manager, "Market.liquidate", market, IFloatingMarket.liquidate.selector, CapRoles.LIQUIDATOR);
             _wired(manager, "Market.writeOff", market, IFloatingMarket.writeOff.selector, CapRoles.GUARDIAN);
+            _wired(
+                manager,
+                "Market.increaseDefaultedDebt",
+                market,
+                IBaseMarket.increaseDefaultedDebt.selector,
+                CapRoles.GUARDIAN
+            );
+            _wired(
+                manager,
+                "Market.decreaseDefaultedDebt",
+                market,
+                IBaseMarket.decreaseDefaultedDebt.selector,
+                CapRoles.GUARDIAN
+            );
             _notAdmin(manager, "Market.borrow", market, IFloatingMarket.borrow.selector);
             _notAdmin(manager, "Market.fixedBorrow", market, IFixedMarket.borrow.selector);
             _notAdmin(manager, "Market.borrowMore", market, IFixedMarket.borrowMore.selector);

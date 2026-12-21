@@ -82,7 +82,7 @@ contract PricedCollateralTest is CapDeployer {
         vm.prank(defaultBorrower);
         market.borrow(defaultBorrower, 900e18);
 
-        market.setLiquidationThreshold(0.4e27);
+        _setLiquidationThreshold(address(market), 0.4e27);
         assertGt(market.maxLiquidatable(), 100e18, "market should be liquidatable");
 
         _mintStable(defaultLiquidator, 100e18);
@@ -104,7 +104,7 @@ contract PricedCollateralTest is CapDeployer {
         vm.prank(defaultBorrower);
         market.borrow(defaultBorrower, 240e18);
 
-        market.setLiquidationThreshold(0.2e27);
+        _setLiquidationThreshold(address(market), 0.2e27);
         assertGt(market.maxLiquidatable(), 100e18, "market should be liquidatable");
 
         _mintStable(defaultLiquidator, 100e18);
@@ -122,7 +122,7 @@ contract PricedCollateralTest is CapDeployer {
         vm.prank(defaultBorrower);
         market.borrow(defaultBorrower, 500e18);
 
-        market.setLiquidationThreshold(0.4e27);
+        _setLiquidationThreshold(address(market), 0.4e27);
         assertGt(market.maxLiquidatable(), 100e18, "market should be liquidatable");
 
         _mintStable(defaultLiquidator, 100e18);
@@ -210,9 +210,10 @@ contract PricedCollateralTest is CapDeployer {
         address recipient = makeAddr("recipient");
 
         vm.prank(Tranche(junior).market());
-        uint256 slashed = Tranche(junior).slash(0.0009e18, recipient);
+        (uint256 slashed, bool exhausted) = Tranche(junior).slash(0.0009e18, recipient);
 
         assertEq(slashed, 0, "no USD was delivered");
+        assertFalse(exhausted, "the junior still holds collateral");
         assertEq(Tranche(junior).totalAssets(), 1e8, "no tokens left the vault");
         assertEq(btc.balanceOf(recipient), 0);
     }
@@ -224,25 +225,25 @@ contract PricedCollateralTest is CapDeployer {
         uint256 satValue = 100_000e18 / 1e8;
 
         vm.prank(Tranche(junior).market());
-        uint256 slashed = Tranche(junior).slash(satValue + satValue / 2, recipient);
+        (uint256 slashed,) = Tranche(junior).slash(satValue + satValue / 2, recipient);
 
         assertEq(slashed, satValue, "floored to the sat that moved");
         assertEq(btc.balanceOf(recipient), 1);
         assertEq(Tranche(junior).totalAssets(), 1e8 - 1);
     }
 
-    /// @dev A repayment whose bonus is worth less than one junior sat used to close the waterfall
-    /// after a zero-token slash. The remainder now lands on the senior.
-    function test_liquidation_carriesDustBelowOneTokenToTheNextTranche() public {
+    /// @dev A repayment whose bonus is worth less than one junior sat is a rounding remainder.
+    /// It is not passed to the senior while the junior still holds collateral.
+    function test_liquidation_doesNotCarryDustBelowOneTokenToTheNextTranche() public {
         (FloatingMarket market, address senior, address junior, MockERC20 btc) = _btcJuniorMarket();
 
         vm.prank(defaultBorrower);
         market.borrow(defaultBorrower, 40_000e18);
-        market.setLiquidationThreshold(0.3e27);
+        _setLiquidationThreshold(address(market), 0.3e27);
         assertLt(market.healthiness(), 1e27, "unhealthy");
 
         uint256 repay = 0.0009e18;
-        uint256 toSlash = repay.rayMul(1e27 + irm.liquidationBonus());
+        uint256 toSlash = repay.rayMul(1e27 + capConfig.defaultLiquidationBonus);
         assertLt(toSlash, 100_000e18 / 1e8, "junior cannot deliver a sat");
 
         _mintStable(defaultLiquidator, repay);
@@ -252,11 +253,11 @@ contract PricedCollateralTest is CapDeployer {
         (uint256 repaid, uint256 slashed) = market.liquidate(defaultLiquidator, repay);
 
         assertEq(repaid, repay);
-        assertEq(slashed, toSlash, "senior delivered the remainder");
+        assertEq(slashed, 0, "the remainder is uncollected");
         assertEq(Tranche(junior).totalAssets(), 1e8, "junior lost nothing");
         assertEq(btc.balanceOf(defaultLiquidator), 0);
-        assertEq(Tranche(senior).totalAssets(), seniorBefore - toSlash);
-        assertEq(collateral.balanceOf(defaultLiquidator), toSlash);
+        assertEq(Tranche(senior).totalAssets(), seniorBefore, "senior untouched");
+        assertEq(collateral.balanceOf(defaultLiquidator), 0);
     }
 
     /// @dev An empty junior does not need a price, so retiring its feed cannot stall the waterfall.
@@ -273,7 +274,8 @@ contract PricedCollateralTest is CapDeployer {
         oracle.setSource(address(ghost), new IOracle.Sources[](0));
 
         vm.prank(marketAddr);
-        assertEq(ITranche(tranches[1]).slash(1e18, makeAddr("recipient")), 0);
+        (uint256 slashed,) = ITranche(tranches[1]).slash(1e18, makeAddr("recipient"));
+        assertEq(slashed, 0);
     }
 
     function _btcJuniorMarket()

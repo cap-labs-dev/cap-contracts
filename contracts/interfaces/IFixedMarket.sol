@@ -13,6 +13,9 @@ interface IFixedMarket is IBaseMarket {
     /// @notice The term limits are invalid, the minimum must not exceed a non-zero maximum
     error InvalidTermLimits();
 
+    /// @notice The grace period exceeds {MarketLimits-MAX_GRACE}
+    error InvalidGrace();
+
     /// @notice The loan has not yet passed its expiry plus grace period
     error StillInGracePeriod();
 
@@ -92,9 +95,9 @@ interface IFixedMarket is IBaseMarket {
     /// @param authority The access manager address
     /// @param registry The registry providing shared market configuration
     /// @param name The name of the market
-    /// @param maximumTermLimit The maximum term of a loan, must be non-zero
-    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum
-    /// @param grace The grace period after expiry for admin extensions
+    /// @param maximumTermLimit The maximum term of a loan, must be non-zero and at most 730 days
+    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum or be below grace
+    /// @param grace The grace period after expiry for admin extensions, at most 7 days
     function initialize(
         address authority,
         address registry,
@@ -108,7 +111,8 @@ interface IFixedMarket is IBaseMarket {
     /// @dev Premium is {premiumForBorrow}. `type(uint256).max` fills the maximum term;
     /// a finite term outside the band reverts {InvalidTerm}. Reverts {IBaseMarket-InvalidPrincipal}
     /// for zero and {IBaseMarket-InsufficientLiquidity} if principal plus premium exceeds
-    /// {IBaseMarket-availableCredit}, including a `type(uint256).max` draw with no room.
+    /// {IBaseMarket-availableCredit}, including a `type(uint256).max` draw with no room. Reverts
+    /// {IBaseMarket-Defaulted} while {IBaseMarket-defaultedDebt} is non-zero.
     /// @param recipient The recipient of the borrowed assets
     /// @param principal The principal amount of the borrowed assets, in stablecoin units (18 decimals), or
     /// `type(uint256).max` for the computed available principal over `term`. That size may sit
@@ -144,7 +148,8 @@ interface IFixedMarket is IBaseMarket {
     /// @notice Repay assets to the market
     /// @dev Burns the recorded amount. `type(uint256).max` clears in full; a closed loan reverts
     /// {IBaseMarket-InvalidAmount}. Arrears accrue only when {extend} or {extendAdmin} runs
-    /// after expiry; a keeper must call that after the grace period.
+    /// after expiry; a keeper must call that after the grace period. Only the market's debt above
+    /// {IBaseMarket-defaultedDebt} can be repaid; the defaulted part is cleared by liquidation or write-off.
     /// @param id The id of the loan. Must be in `[0, loanCount)`.
     /// @param amount The amount of assets to repay, in stablecoin units (18 decimals)
     /// @return repaid The actual amount of assets repaid, in stablecoin units (18 decimals)
@@ -155,7 +160,8 @@ interface IFixedMarket is IBaseMarket {
     /// one call can reach {IBaseMarket-targetHealth} when the debt is spread over several loans.
     /// Repayment is capped at the listed loans' combined debt and {maxLiquidatable}, then applied
     /// to the loans in the order given; {LiquidateFixed} is emitted per loan with a proportional
-    /// share of the slashed value. Reverts {Healthy} when the market is not liquidatable.
+    /// share of the slashed value. Reverts {Healthy} unless the market is unhealthy or has
+    /// {IBaseMarket-defaultedDebt}, which is liquidatable whatever the market's health.
     /// `amount` of `type(uint256).max` clears as much as the cap allows.
     /// No minimum output is enforced: the waterfall picks the tokens, an earlier liquidation can
     /// shrink `repaid`, and value is measured at the oracle. Liquidators must check the returned
@@ -176,7 +182,8 @@ interface IFixedMarket is IBaseMarket {
     /// `type(uint256).max` fills the room left. Reverts {IBaseMarket-Unhealthy} first if the charge
     /// leaves the market unhealthy, then, like {borrow}, {IBaseMarket-InsufficientLiquidity} unless
     /// {IBaseMarket-totalDebt} stays within {IBaseMarket-creditLimit}, including when debt already
-    /// exceeds the limit. `id` must be in `[0, loanCount)` and still carry debt.
+    /// exceeds the limit. `id` must be in `[0, loanCount)` and still carry debt. Reverts
+    /// {IBaseMarket-Defaulted} while {IBaseMarket-defaultedDebt} is non-zero.
     /// @param id The id of the loan
     /// @param extension The extension of the term
     /// @param maxPremium Maximum combined liquidity and underwriting premium, in cUSD units (18 decimals).
@@ -187,7 +194,8 @@ interface IFixedMarket is IBaseMarket {
     /// @notice Roll an overdue loan forward and charge premium for the arrears
     /// @dev Reverts {StillInGracePeriod} before expiry plus {grace}. Neither health nor
     /// {IBaseMarket-creditLimit} is checked, so the loan may become liquidatable.
-    /// `id` must be in `[0, loanCount)` and still carry debt.
+    /// `id` must be in `[0, loanCount)` and still carry debt. Reverts {IBaseMarket-Defaulted} while
+    /// {IBaseMarket-defaultedDebt} is non-zero.
     /// @param id The id of the loan
     /// @param extension The new term to roll the loan forward by
     /// @param maxPremium Maximum combined liquidity and underwriting premium, in cUSD units (18 decimals).
@@ -198,7 +206,9 @@ interface IFixedMarket is IBaseMarket {
     /// @notice Write off this loan's debt, up to the market's {unrecoverableDebt}
     /// @dev The market must be unhealthy before the write-off. Capped at the market-wide shortfall;
     /// collateral is not slashed. Remaining market debt may be healthy, so continued liquidatability
-    /// is not guaranteed. Borrowing remains subject to {creditLimit}; the market is not paused.
+    /// is not guaranteed unless defaulted debt remains. Reduces {IBaseMarket-defaultedDebt} by the amount
+    /// written off. Borrowing remains subject to {creditLimit}, and reverts {IBaseMarket-Defaulted} while
+    /// defaulted debt remains; the market is not otherwise paused.
     /// `id` must be in `[0, loanCount)`.
     /// @param id The id of the loan
     /// @return amount The amount of debt written off, in stablecoin units (18 decimals)
@@ -208,7 +218,7 @@ interface IFixedMarket is IBaseMarket {
     /// @dev Existing loans keep their expiry. A lowered maximum that sits below a live
     /// remaining term leaves that loan with no room to {extend}.
     /// @param maximumTermLimit The maximum term of a loan, must be non-zero
-    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum
+    /// @param minimumTermLimit The minimum term of a loan, must not exceed the maximum or be below grace
     function setTermLimits(uint256 maximumTermLimit, uint256 minimumTermLimit) external;
 
     /// @notice Get the premium an extension would be charged

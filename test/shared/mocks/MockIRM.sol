@@ -17,7 +17,7 @@ contract MockIRM {
         return 1e27;
     }
 
-    function liquidationBonus() external pure returns (uint256) {
-        return 0.02e27;
+    function assetRisk(address) external pure returns (uint256 liquidationThreshold, uint256 liquidationBonus) {
+        return (0.8e27, 0.02e27);
     }
 }

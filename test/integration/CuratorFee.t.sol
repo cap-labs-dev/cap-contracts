@@ -129,6 +129,20 @@ contract CuratorFeeTest is CapDeployer {
         assertEq(stablecoin.balanceOf(address(underwriter)), premium);
     }
 
+    function test_rateChangeSettlesUnharvestedPremiumAtTheOldRate() public {
+        underwriter.setCuratorFee(recipient, 0.1e27);
+        uint256 premium = _accruePremium();
+        uint256 fee = _rayMul(premium, 0.1e27);
+
+        underwriter.setCuratorFee(recipient, 0.5e27);
+        assertEq(stablecoin.balanceOf(recipient), fee, "premium vested before the change pays the old rate");
+        assertEq(tranche0.claimable(address(underwriter)), 0, "nothing is left for the new rate");
+
+        underwriter.report(address(tranche0));
+        assertEq(stablecoin.balanceOf(recipient), fee);
+        assertEq(stablecoin.balanceOf(address(underwriter)), premium - fee);
+    }
+
     function test_feeStacksOnTopOfProtocolFee() public {
         address protocol = makeAddr("protocol fee receiver");
         registry.setProtocolFee(protocol, 0, 0.25e27);

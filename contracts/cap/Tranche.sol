@@ -80,21 +80,22 @@ contract Tranche layout at erc7201("cap.storage.Tranche") is ITranche, PremiumVe
     }
 
     /// @inheritdoc ITranche
-    function slash(uint256 value, address recipient) external returns (uint256 slashedValue) {
+    function slash(uint256 value, address recipient) external returns (uint256 slashedValue, bool exhausted) {
         if (msg.sender != market) revert InvalidMarket();
         uint256 total = totalAssets();
         // nothing anyone owns to deliver, and a price would only add a failure mode; see
         // {totalCapital} for why the supply can sit at or below the dead shares
-        if (total == 0 || totalSupply() <= DeadShares.SHARES) return 0;
+        if (total == 0 || totalSupply() <= DeadShares.SHARES) return (0, true);
 
         uint256 price = getPrice();
         uint256 unit = 10 ** decimals();
         uint256 assets = Math.mulDiv(value, unit, price);
-        if (assets > total) assets = total;
+        exhausted = assets >= total;
+        if (exhausted) assets = total;
         // report what the tokens are worth, never the request. A floor-to-zero
-        // conversion transfers nothing so the waterfall can try the next tranche.
+        // conversion transfers nothing.
         slashedValue = Math.mulDiv(assets, price, unit);
-        if (slashedValue == 0) return 0;
+        if (slashedValue == 0) return (0, exhausted);
 
         _checkKilled(total - assets);
 
@@ -171,14 +172,21 @@ contract Tranche layout at erc7201("cap.storage.Tranche") is ITranche, PremiumVe
 
     /// @inheritdoc ITranche
     function unlockedSupply() public view override(ERC7540AsyncRedeem, ITranche) returns (uint256 unlocked) {
-        uint256 locked = IBaseMarket(market).lockedValue(address(this));
+        uint256 locked;
+        try IBaseMarket(market).lockedValue(address(this)) returns (uint256 value) {
+            locked = value;
+        } catch {
+            return 0;
+        }
         uint256 supply = totalSupply();
         if (locked == 0) return supply;
 
         // market accounts in USD; convert locked value back to collateral, rounding up
         // at both stages so a discarded fraction cannot be withdrawn. A zero lock never
         // consults the oracle, so a debt-free tranche can still exit after its feed dies.
-        uint256 lockedAssets = Math.mulDiv(locked, 10 ** decimals(), getPrice(), Math.Rounding.Ceil);
+        uint256 price = IOracle(oracle).price(asset());
+        if (price == 0) return 0;
+        uint256 lockedAssets = Math.mulDiv(locked, 10 ** decimals(), price, Math.Rounding.Ceil);
         // live shares alone must hold the lock: the dead shares' backing is unowned and stops
         // counting as capital once no live share remains (see {totalCapital})
         uint256 lockedShares = _quoteWithdraw(lockedAssets) + DeadShares.SHARES;

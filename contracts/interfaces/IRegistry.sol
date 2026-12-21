@@ -38,6 +38,10 @@ interface IRegistry {
     /// so a cUSD collateral balance would be indistinguishable from premium.
     error StablecoinCollateral();
 
+    /// @notice The asset has no liquidation parameters in the interest rate model
+    /// @dev Set them with {IInterestRateModel-setAssetRisk} before creating a tranche for it.
+    error UnconfiguredAsset();
+
     /// @notice A protocol fee rate exceeds {MAX_FEE_RATE}
     error InvalidFeeRate();
 
@@ -109,6 +113,12 @@ interface IRegistry {
     /// @param roleId The new borrower role id
     event SetBorrowerRole(address indexed market, uint64 indexed roleId);
 
+    /// @notice Emitted when a market's ownership is handed to another role
+    /// @param market The market handed over
+    /// @param oldRoleId The previous market owner role id
+    /// @param roleId The new market owner role id
+    event SetMarketOwnerRole(address indexed market, uint64 indexed oldRoleId, uint64 indexed roleId);
+
     /// @notice Emitted when the allocator role is updated
     /// @param underwriter The underwriter whose allocator role changed
     /// @param roleId The new allocator role id
@@ -129,7 +139,8 @@ interface IRegistry {
     function initialize(address authority, InitParams calldata init) external;
 
     /// @notice Create child roles and seed their initial members in one transaction
-    /// @dev Restricted to WHITELISTED so users can create operator groups.
+    /// @dev Restricted to WHITELISTED so users can create operator groups. The parent must already
+    /// exist, so a role cannot be created to administer itself.
     /// @param parentRoleId The role that will administer every new child role
     /// @param members The initial members for each corresponding child role
     /// @return roleIds The created child role ids
@@ -148,6 +159,7 @@ interface IRegistry {
     /// Borrow, borrowMore and extend start on a closed role the owner administers, so they
     /// cannot sit at ADMIN until {setBorrowerRole}.
     /// Tranches use the default premium vesting period of 12 hours.
+    /// Reverts {UnconfiguredAsset} if an asset has no {IInterestRateModel-assetRisk}.
     /// @param assets The asset of each tranche, index 0 is most senior
     /// @param weights The tranche weights in ray decimals, index 0 is most senior
     /// @param name The market name
@@ -171,8 +183,8 @@ interface IRegistry {
     /// @param name The market name
     /// @param marketOwnerRole The market owner operator role id
     /// @param maximumTermLimit The maximum loan term
-    /// @param minimumTermLimit The minimum loan term
-    /// @param grace The grace period after expiry for admin extensions
+    /// @param minimumTermLimit The minimum loan term, at least the grace period
+    /// @param grace The grace period after expiry for admin extensions, at most 7 days
     /// @return market The deployed market
     /// @return deployedTranches The deployed tranche addresses in seniority order
     function createFixedMarket(
@@ -212,6 +224,17 @@ interface IRegistry {
     /// {NotOperatorRole}).
     /// @param roleId The borrower role id
     function setBorrowerRole(uint64 roleId) external;
+
+    /// @notice Hand the calling market's ownership to another operator role in one step
+    /// @dev The caller must be a market this registry deployed ({UnknownMarket}), so
+    /// {IBaseMarket-setOwnerRole} can forward here. Remaps the market owner selectors and the owner
+    /// selectors of every tranche the market currently lists. Role admins are never moved: the borrower
+    /// and depositor roles stay administered by whoever administered them, so the new owner should
+    /// switch them with {IBaseMarket-setBorrowerRole} and {ITranche-setDepositorRole}. Tranches
+    /// already removed from the market are not touched.
+    /// `roleId` must be a registry operator role, not PUBLIC ({PublicRole}, {NotOperatorRole}).
+    /// @param roleId The new market owner role id
+    function setMarketOwnerRole(uint64 roleId) external;
 
     /// @notice Set the allocator role on the calling underwriter
     /// @dev The caller must be an underwriter this registry deployed ({UnknownInstance}), so
